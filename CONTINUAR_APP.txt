@@ -1,0 +1,80 @@
+CONTINUAR NKWAY — PRÓXIMO CHAT (ETAPA 5 · FINALIZAÇÃO DO APP ANDROID: APK E PLAY STORE)
+
+Cole este bloco inteiro como primeira mensagem do próximo chat.
+
+0. CONFERÊNCIA (somente leitura, nesta ordem)
+   - GET https://nkway.vercel.app/api/health → {"ok":true}
+   - Só depois: GET https://nkway.vercel.app/api/versao → SHA de produção (último conferido: 37e37d0dd772e5ffac2da060231b8a834e20fe63).
+   - Se o health falhar: NÃO mexer em conexão/banco; olhar Runtime Logs da Vercel.
+
+1. ONDE ESTAMOS
+   - Etapa 4 · Fase 1 (piloto PWA): publicada e aceita no celular (instala e abre pelo ícone).
+   - Etapa 4 · Fase 2 (app nativo): app React Native/Expo SDK 58 no repositório PRIVADO github.com/enoquepj/nkway-app.
+     Testado pela usuária no Expo Go (modo túnel ngrok) e APROVADO: "ficou ok".
+   - O repositório nkway-app NÃO é ligado à Vercel e NÃO deve ser (é app de celular, não site).
+
+2. ARQUITETURA (não reescrever)
+   Celular (app) → HTTPS → Vercel (nkway.vercel.app/api/mobile/*, repositório oficial NKway) → Supabase (via DATABASE_URL, só no servidor).
+   - O app só conhece a URL pública (app.json → extra.apiUrl). Nunca banco, chave Supabase, A1, CSC ou segredo.
+   - Token bearer HMAC de 12h no Keystore (expo-secure-store). Regras (caixa, esperados, troco, estoque,
+     numeração fiscal, permissões, bloqueio, duplicidade por idFila) SEMPRE no servidor.
+
+3. ROTAS MOBILE CONFIRMADAS EM PRODUÇÃO
+   POST entrar {email, senha} · GET sessao · GET sync (delta ?cursor=, full a cada 24h) · POST vendas (fila idFila)
+   GET caixa/estado · POST caixa/abrir · POST caixa/fechar (cego: só valor contado).
+   Páginas web abertas no app (WebView anônimo): /produtos /clientes /pdv /caixa /estoque /financeiro /relatorios /config /usuarios.
+   Não existem no web: agenda, loja, compras.
+
+4. O QUE O APP JÁ TEM
+   - Login obrigatório a cada abertura + bloqueio após 10 min em segundo plano; último e-mail lembrado.
+   - Tela principal estilo painel (barra: logo · ☰ · empresa/sair), abas Vendas/Financeiro/Estoque, botão verde "Nova Venda".
+   - Menu lateral com grupos expansíveis, filtrado por permissão da sessão (sem lista = mostra tudo; servidor bloqueia igual).
+   - PDV celular: tocar no produto adiciona, segurar remove; 📷 leitor de código de barras (expo-camera);
+     Cobrar → Dinheiro/Cartão/Pix; fila SQLite offline com idFila UUID; venda pertence a quem vendeu.
+   - Caixa: abrir (fundo de troco) e fechar cego pelo app; suprimento/sangria seguem no web.
+   - Diagnóstico (PDV → ⋯ → Diagnóstico): mostra só NOMES de campos das respostas, sem valores.
+
+5. PENDÊNCIAS CONHECIDAS (resolver no começo da Etapa 5)
+   a) Conferir nomes de campos de entrar/sessao/sync/vendas/caixa com APP_ANDROID_ETAPA4.md §3
+      (leitura tolerante hoje; corpo da venda em src/fila.ts → montarCorpo).
+   b) Totais da loja na Home (vendas hoje/mês, ticket médio) precisam de rota nova no servidor oficial
+      (ex.: GET /api/mobile/resumo) — mexer só no repositório oficial, com validação completa.
+   c) Refinar o PDV para celular (pedido da usuária): menos botões, fluxo mais rápido.
+
+6. PRÓXIMA TAREFA — FINALIZAÇÃO (uma por vez)
+   6.1 Identidade do app: nome "NKway", ícone e ícone adaptável Android, splash, versão (app.json),
+       pacote br.com.nkway.app (definitivo: não muda depois de publicar na Play Store).
+   6.2 Conta Expo gratuita (expo.dev) → no Prompt de Comando, na pasta do nkway-app:
+       npx eas-cli login  ·  npx eas-cli init  (vincula o projeto; grava projectId no app.json)
+   6.3 APK DE TESTE (eas.json já tem o perfil "preview"):
+       npx eas-cli build -p android --profile preview
+       → a Expo gera na nuvem e devolve um LINK de download do APK para instalar nos celulares da equipe
+         (permitir "instalar apps desconhecidos"). Testar login por usuário, menu por permissão, venda online/offline,
+         caixa, leitor de código de barras.
+   6.4 PLAY STORE:
+       - Conta Google Play Console (taxa única ~US$ 25), dados do desenvolvedor.
+       - npx eas-cli build -p android --profile production  → arquivo .aab assinado (chave gerenciada pela Expo/Google;
+         NUNCA versionar keystore ou senha no repositório).
+       - Criar o app no Play Console: ficha (descrição, prints, ícone 512, banner 1024x500), política de privacidade
+         (URL pública; o app usa câmera para código de barras e internet), formulário "Segurança dos dados",
+         classificação de conteúdo, público-alvo.
+       - Publicar primeiro em TESTE INTERNO → depois teste fechado (Google pode exigir testadores por alguns dias
+         em contas pessoais novas) → produção.
+       - Opcional: npx eas-cli submit -p android --profile production (envia o .aab para a trilha interna).
+   6.5 Atualizações futuras: nova versão = novo build + envio à Play Store (atualiza sozinho nos celulares).
+   Observação: assetlinks.json/impressão digital SHA-256 só seria necessário para TWA; o app nativo NÃO precisa.
+
+7. PROIBIÇÕES (mantidas)
+   Novo Supabase/Neon · redefinir senha · recriar tabelas · rodar supabase/schema.sql · drizzle-kit push --force sem
+   --tablesFilter="nk_*" · @supabase/supabase-js · mexer em DATABASE_URL sem falha comprovada · expor URL de banco/senha/
+   .env/token/valores · app conectar direto no banco · A1/CSC/segredo/keystore no celular ou no repositório do app ·
+   ligar nkway-app à Vercel · editar package.json do projeto web à mão.
+
+8. PREFERÊNCIAS DA USUÁRIA
+   Português simples · um caminho por vez · "prompt de comando" (cmd; o PowerShell bloqueia npm — usar cmd ou npm.cmd) ·
+   GitHub Desktop: marcar → Commit to main → Push origin (sem comandos Git) · não pedir confirmação · não expor segredos.
+   Testes do app: cmd na pasta → npm install → npx expo start --tunnel ngrok → Expo Go.
+
+9. AO FINAL DA ETAPA 5
+   Atualizar README.md e este CONTINUAR_APP.txt no nkway-app · listar arquivos alterados · 3 cliques do GitHub Desktop ·
+   se mexer no repositório oficial: validação completa (typegen, tsc, build, smoke, ações) e conferir health → /api/versao.
