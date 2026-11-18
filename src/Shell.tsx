@@ -7,7 +7,7 @@ type ControleWeb = { goBack: () => void };
 type PropsWeb = {
   ref?: Ref<ControleWeb>;
   source: { uri: string };
-  sharedCookiesEnabled?: boolean;
+  incognito?: boolean;
   domStorageEnabled?: boolean;
   startInLoadingState?: boolean;
   onNavigationStateChange?: (n: { canGoBack: boolean; url: string }) => void;
@@ -31,6 +31,30 @@ const cor = { fundo: "#F3F4F1", papel: "#FFFFFF", tinta: "#1D322A", suave: "#5F7
  */
 type Destino = { tipo: "home" } | { tipo: "pdv" } | { tipo: "web"; caminho: string; titulo: string };
 type ItemMenu = { titulo: string; icone: string; destino?: Destino; filhos?: { titulo: string; destino: Destino }[] };
+
+// Chaves de permissão aceitas para cada destino (comparação por trecho, sem maiúsculas).
+const PERMISSOES: Record<string, string[]> = {
+  pdv: ["pdv", "venda", "vender"], "/pdv": ["pdv", "venda"], "/produtos": ["produto", "catalogo"], "/clientes": ["cliente"],
+  "/estoque": ["estoque"], "/caixa": ["caixa"], "/financeiro": ["financeiro"], "/relatorios": ["relatorio"],
+  "/config": ["config"], "/usuarios": ["usuario"],
+};
+
+function chaveDestino(d: Destino) { return d.tipo === "web" ? d.caminho : d.tipo; }
+
+/** Sem lista de permissões na sessão (ou perfil admin) = mostra tudo; o servidor bloqueia de qualquer forma. */
+export function permite(permissoes: string[] | null, d: Destino) {
+  if (!permissoes || d.tipo === "home") return true;
+  const chaves = PERMISSOES[chaveDestino(d)] ?? [];
+  return chaves.some((c) => permissoes.some((p) => p.includes(c)));
+}
+
+function filtrarMenu(permissoes: string[] | null): ItemMenu[] {
+  return MENU.flatMap((item) => {
+    if (item.destino) return permite(permissoes, item.destino) ? [item] : [];
+    const filhos = item.filhos?.filter((f) => permite(permissoes, f.destino)) ?? [];
+    return filhos.length ? [{ ...item, filhos }] : [];
+  });
+}
 
 const web = (caminho: string, titulo: string): Destino => ({ tipo: "web", caminho, titulo });
 
@@ -62,7 +86,7 @@ const MENU: ItemMenu[] = [
 
 type Props = {
   token: string;
-  sessao: Sessao | null;
+  sessao: Sessao;
   aoSair: () => void;
   aoExpirar: () => void;
   renderPdv: (voltar: () => void) => ReactNode;
@@ -73,6 +97,8 @@ export function Shell({ token, sessao, aoSair, aoExpirar, renderPdv }: Props) {
   const [menuAberto, setMenuAberto] = useState(false);
   const [aberto, setAberto] = useState<string | null>(null);
   const webRef = useRef<ControleWeb>(null);
+  const menu = filtrarMenu(sessao.permissoes);
+  const pode = (d: Destino) => permite(sessao.permissoes, d);
   const podeVoltarWeb = useRef(false);
 
   const irPara = useCallback((d: Destino) => { setDestino(d); setMenuAberto(false); }, []);
@@ -99,14 +125,14 @@ export function Shell({ token, sessao, aoSair, aoExpirar, renderPdv }: Props) {
         </Pressable>
         <Pressable style={s.empresa} onPress={aoSair} accessibilityLabel="Sair">
           <View style={{ flex: 1 }}>
-            <Text style={s.empresaNome} numberOfLines={1}>{(sessao?.empresa || "NKway").toUpperCase()}</Text>
-            <Text style={s.empresaSub} numberOfLines={1}>{sessao?.usuario ?? ""}</Text>
+            <Text style={s.empresaNome} numberOfLines={1}>{(sessao.empresa || "NKway").toUpperCase()}</Text>
+            <Text style={s.empresaSub} numberOfLines={1}>{sessao.usuario}</Text>
           </View>
           <Text style={{ color: "#fff", fontSize: 22, marginLeft: 6 }}>⇥</Text>
         </Pressable>
       </View>
 
-      {destino.tipo === "home" && <Inicio token={token} aoExpirar={aoExpirar} irPara={irPara} />}
+      {destino.tipo === "home" && <Inicio token={token} usuario={sessao.email} pode={pode} aoExpirar={aoExpirar} irPara={irPara} />}
 
       {destino.tipo === "web" && (
         <View style={{ flex: 1 }}>
@@ -117,7 +143,9 @@ export function Shell({ token, sessao, aoSair, aoExpirar, renderPdv }: Props) {
           <WebView
             ref={webRef}
             source={{ uri: `${API_URL}${destino.caminho}` }}
-            sharedCookiesEnabled
+            // Modo anônimo: o login web NÃO fica salvo, para o próximo funcionário não herdar o acesso.
+            incognito
+            key={token}
             domStorageEnabled
             startInLoadingState
             onNavigationStateChange={(n) => { podeVoltarWeb.current = n.canGoBack; }}
@@ -129,7 +157,7 @@ export function Shell({ token, sessao, aoSair, aoExpirar, renderPdv }: Props) {
 
       {menuAberto && (
         <ScrollView style={s.menu}>
-          {MENU.map((item) => (
+          {menu.map((item) => (
             <View key={item.titulo}>
               <Pressable
                 style={s.menuItem}
@@ -146,7 +174,7 @@ export function Shell({ token, sessao, aoSair, aoExpirar, renderPdv }: Props) {
               ))}
             </View>
           ))}
-          <Text style={s.menuNota}>Itens marcados "web" abrem a página do NKway. Na primeira vez, entre com o mesmo e-mail e senha.</Text>
+          <Text style={s.menuNota}>Itens marcados "web" abrem a página do NKway. Por segurança, essas páginas pedem o login a cada abertura.</Text>
         </ScrollView>
       )}
     </View>
@@ -155,7 +183,7 @@ export function Shell({ token, sessao, aoSair, aoExpirar, renderPdv }: Props) {
 
 type Aba = "vendas" | "financeiro" | "estoque";
 
-function Inicio({ token, aoExpirar, irPara }: { token: string; aoExpirar: () => void; irPara: (d: Destino) => void }) {
+function Inicio({ token, usuario, pode, aoExpirar, irPara }: { token: string; usuario: string; pode: (d: Destino) => boolean; aoExpirar: () => void; irPara: (d: Destino) => void }) {
   const [aba, setAba] = useState<Aba>("vendas");
   const [caixa, setCaixa] = useState<EstadoCaixa | null>(null);
   const [hoje, setHoje] = useState(0);
@@ -164,12 +192,12 @@ function Inicio({ token, aoExpirar, irPara }: { token: string; aoExpirar: () => 
 
   useEffect(() => {
     void (async () => {
-      setHoje(await vendasHoje());
-      setPendentes((await resumoFila()).pendentes);
+      setHoje(await vendasHoje(usuario));
+      setPendentes((await resumoFila(usuario)).pendentes);
       setProdutos(await contarProdutos());
       try { setCaixa(await lerEstadoCaixa(token)); } catch (e) { if (e instanceof ErroApi && e.status === 401) aoExpirar(); }
     })();
-  }, [token, aoExpirar]);
+  }, [token, usuario, aoExpirar]);
 
   return (
     <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: 40 }}>
@@ -187,33 +215,43 @@ function Inicio({ token, aoExpirar, irPara }: { token: string; aoExpirar: () => 
             <Linha rotulo="Vendas" titulo="Hoje neste aparelho" valor={String(hoje)} />
             <Linha rotulo="Vendas" titulo="Aguardando envio" valor={String(pendentes)} alerta={pendentes > 0} />
             <Linha rotulo="Caixa" titulo="Situação" valor={caixa ? (caixa.aberto ? "Aberto" : "Fechado") : "—"} alerta={!!caixa && !caixa.aberto} />
-            <Pressable style={s.novaVenda} onPress={() => irPara({ tipo: "pdv" })}>
-              <Text style={s.novaVendaTexto}>Nova Venda</Text>
-            </Pressable>
+            {pode({ tipo: "pdv" }) ? (
+              <Pressable style={s.novaVenda} onPress={() => irPara({ tipo: "pdv" })}>
+                <Text style={s.novaVendaTexto}>Nova Venda</Text>
+              </Pressable>
+            ) : <Text style={s.nota}>Seu usuário não tem acesso a vendas.</Text>}
           </>
         )}
 
         {aba === "financeiro" && (
           <>
             <Linha rotulo="Caixa" titulo="Situação" valor={caixa ? (caixa.aberto ? "Aberto" : "Fechado") : "—"} alerta={!!caixa && !caixa.aberto} />
-            <Pressable style={s.novaVenda} onPress={() => irPara({ tipo: "pdv" })}>
-              <Text style={s.novaVendaTexto}>{caixa?.aberto ? "Ir para o PDV" : "Abrir caixa"}</Text>
-            </Pressable>
-            <Pressable style={s.secundario} onPress={() => irPara(web("/financeiro", "Financeiro"))}>
-              <Text style={s.secundarioTexto}>Ver financeiro completo</Text>
-            </Pressable>
+            {pode({ tipo: "pdv" }) && (
+              <Pressable style={s.novaVenda} onPress={() => irPara({ tipo: "pdv" })}>
+                <Text style={s.novaVendaTexto}>{caixa?.aberto ? "Ir para o PDV" : "Abrir caixa"}</Text>
+              </Pressable>
+            )}
+            {pode(web("/financeiro", "")) && (
+              <Pressable style={s.secundario} onPress={() => irPara(web("/financeiro", "Financeiro"))}>
+                <Text style={s.secundarioTexto}>Ver financeiro completo</Text>
+              </Pressable>
+            )}
           </>
         )}
 
         {aba === "estoque" && (
           <>
             <Linha rotulo="Catálogo" titulo="Produtos salvos no aparelho" valor={String(produtos)} />
-            <Pressable style={s.novaVenda} onPress={() => irPara(web("/estoque", "Estoque"))}>
-              <Text style={s.novaVendaTexto}>Ver estoque</Text>
-            </Pressable>
-            <Pressable style={s.secundario} onPress={() => irPara(web("/produtos", "Produtos"))}>
-              <Text style={s.secundarioTexto}>Produtos</Text>
-            </Pressable>
+            {pode(web("/estoque", "")) && (
+              <Pressable style={s.novaVenda} onPress={() => irPara(web("/estoque", "Estoque"))}>
+                <Text style={s.novaVendaTexto}>Ver estoque</Text>
+              </Pressable>
+            )}
+            {pode(web("/produtos", "")) && (
+              <Pressable style={s.secundario} onPress={() => irPara(web("/produtos", "Produtos"))}>
+                <Text style={s.secundarioTexto}>Produtos</Text>
+              </Pressable>
+            )}
           </>
         )}
       </View>

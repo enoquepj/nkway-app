@@ -53,16 +53,30 @@ export async function entrar(email: string, senha: string): Promise<string> {
   return token;
 }
 
-export type Sessao = { usuario: string; empresa: string; bruto: Record<string, unknown> };
+export type Sessao = { usuario: string; email: string; empresa: string; empresaId: string; permissoes: string[] | null; bruto: Record<string, unknown> };
+
+function listaPermissoes(...fontes: unknown[]): string[] | null {
+  for (const f of fontes) {
+    if (Array.isArray(f)) return f.map((x) => String(typeof x === "object" && x ? (x as Record<string, unknown>).chave ?? (x as Record<string, unknown>).nome ?? "" : x).toLowerCase()).filter(Boolean);
+    if (f && typeof f === "object") return Object.entries(f as Record<string, unknown>).filter(([, v]) => v === true).map(([k]) => k.toLowerCase());
+  }
+  return null;
+}
 
 /** GET /api/mobile/sessao — 401 significa token vencido (12h) ou inválido. */
-export async function lerSessao(token: string): Promise<Sessao> {
+export async function lerSessao(token: string, emailDigitado = ""): Promise<Sessao> {
   const dados = await chamar<Record<string, unknown>>("/api/mobile/sessao", { token });
   const usuario = (dados.usuario ?? {}) as Record<string, unknown>;
   const empresa = (dados.empresa ?? {}) as Record<string, unknown>;
+  const perfil = String(usuario.perfil ?? usuario.papel ?? usuario.funcao ?? dados.perfil ?? "").toLowerCase();
+  let permissoes = listaPermissoes(dados.permissoes, usuario.permissoes, dados.acessos, usuario.acessos);
+  if (permissoes && ["admin", "administrador", "dono", "proprietario", "gerente"].includes(perfil)) permissoes = null; // acesso total
   return {
     usuario: String(usuario.nome ?? usuario.email ?? dados.nome ?? "Usuário"),
+    email: String(usuario.email ?? dados.email ?? emailDigitado).toLowerCase(),
     empresa: String(empresa.nome ?? empresa.fantasia ?? dados.empresaNome ?? ""),
+    empresaId: String(empresa.id ?? dados.empresaId ?? dados.empresa_id ?? usuario.empresaId ?? empresa.nome ?? ""),
+    permissoes,
     bruto: dados,
   };
 }

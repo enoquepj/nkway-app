@@ -105,3 +105,12 @@ export async function limparCache() {
   await db.execAsync("DELETE FROM produtos; DELETE FROM meta;");
   await db.execAsync("DELETE FROM fila_vendas WHERE estado <> 'pendente';").catch(() => undefined);
 }
+
+/** Troca de usuário da mesma empresa mantém o catálogo; empresa diferente apaga. */
+export async function garantirEmpresa(empresaId: string) {
+  if (!empresaId) return;
+  const db = await abrir();
+  const atual = await meta(db, "empresa");
+  if (atual && atual !== empresaId) await limparCache();
+  await db.runAsync("INSERT OR REPLACE INTO meta VALUES ('empresa', ?)", empresaId);
+}

@@ -3,6 +3,10 @@
 Esqueleto mínimo do app React Native/Expo (SDK 58). Ele fala **só** com a API pública `https://nkway.vercel.app`. O app nunca conecta direto no banco e não guarda certificado A1, CSC, senha do banco ou qualquer segredo.
 
 ## O que já faz
+- **Acesso por usuário (multiusuário no mesmo celular):** o login é pedido sempre que o app abre e depois de 10 min em segundo plano. O último e-mail fica preenchido. O login exige internet; as vendas já salvas não se perdem.
+- **Menu por permissão:** se a sessão trouxer `permissoes`/`acessos` (lista ou objeto com `true`), o app esconde os menus e botões sem acesso. Perfil admin/gerente ou sessão sem lista = mostra tudo. O servidor bloqueia de qualquer forma.
+- **Venda pertence a quem vendeu:** cada venda da fila guarda o e-mail do usuário e só é enviada com o token dele. Vendas de outro usuário esperam ele entrar. Trocar de usuário da mesma empresa mantém o catálogo; outra empresa apaga.
+- **Páginas web em modo anônimo:** o login web não fica salvo no app, para o próximo funcionário não herdar o acesso.
 - **Tela principal (estilo painel):** barra superior com logo, menu ☰ e empresa/usuário (tocar = sair). Cartão com abas **Vendas / Financeiro / Estoque** e botão verde **Nova Venda**, que abre o PDV do celular.
 - **Menu lateral ☰:** Home · Catálogo (Produtos) · Vendas (Nova venda no PDV celular, PDV completo web, Clientes) · Estoque · Financeiro (Caixa, Financeiro) · Relatórios · Configurações (Configurações, Usuários). Os itens web abrem a página do NKway dentro do app (WebView), só no domínio do NKway. Na primeira vez, é preciso entrar com o mesmo e-mail e senha. Agenda, Loja e Compras ainda não existem no NKway web.
 - **Botão voltar do Android:** fecha o menu, volta a página web e depois retorna à Home.

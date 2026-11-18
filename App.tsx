@@ -5,71 +5,85 @@ import { entrar, ErroApi, lerSessao, type Sessao } from "./src/api";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { ScrollView } from "react-native";
 import { abrirCaixa, fecharCaixa, lerEstadoCaixa, lerValor, type EstadoCaixa } from "./src/caixa";
-import { buscar, limparCache, porCodigo, sincronizar, ultimaSync, type Produto } from "./src/catalogo";
+import { buscar, garantirEmpresa, porCodigo, sincronizar, ultimaSync, type Produto } from "./src/catalogo";
 import { diagnosticar } from "./src/diagnostico";
 import { Shell } from "./src/Shell";
 import { enfileirar, enviarPendentes, resumoFila, vendasNaoEnviadas, type FormaPagamento, type ItemVenda } from "./src/fila";
-import { apagarToken, lerToken, salvarToken } from "./src/token";
+import { apagarToken, lerUltimoEmail, salvarUltimoEmail } from "./src/token";
 
 const cor = { fundo: "#F5F6F1", papel: "#FFFEFA", tinta: "#1D322A", suave: "#52675B", linha: "#DCE4D8", verde: "#294B38", claro: "#E6F2D3", erro: "#9A3B2E", alerta: "#8A5A12" };
 const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+
+const BLOQUEIO_MS = 10 * 60 * 1000; // 10 min em segundo plano → pede login de novo
 
 export default function App() {
   const [estado, setEstado] = useState<"carregando" | "login" | "pronto">("carregando");
   const [token, setToken] = useState<string | null>(null);
   const [sessao, setSessao] = useState<Sessao | null>(null);
+  const [aviso, setAviso] = useState("");
+  const saiuEm = useRef<number | null>(null);
 
-  const encerrar = useCallback(async () => {
+  // Encerrar NÃO apaga catálogo nem vendas pendentes; só o acesso.
+  const encerrar = useCallback(async (motivo = "") => {
     await apagarToken();
-    await limparCache();
     setToken(null);
     setSessao(null);
+    setAviso(motivo);
     setEstado("login");
   }, []);
 
-  const abrirSessao = useCallback(async (t: string) => {
-    try {
-      setSessao(await lerSessao(t));
-      setToken(t);
-      setEstado("pronto");
-    } catch (e) {
-      if (e instanceof ErroApi && e.status === 0) {
-        setToken(t); // sem internet: segue com catálogo e fila locais
-        setEstado("pronto");
-      } else {
-        await encerrar();
-      }
-    }
-  }, [encerrar]);
+  // Login obrigatório a cada abertura: descarta qualquer acesso salvo antes.
+  useEffect(() => { void apagarToken().finally(() => setEstado("login")); }, []);
 
   useEffect(() => {
-    lerToken().then((t) => (t ? abrirSessao(t) : setEstado("login")));
-  }, [abrirSessao]);
+    const sub = AppState.addEventListener("change", (st) => {
+      if (st !== "active") { saiuEm.current = Date.now(); return; }
+      if (saiuEm.current && Date.now() - saiuEm.current > BLOQUEIO_MS && estado === "pronto") {
+        void encerrar("Acesso bloqueado por inatividade. Entre novamente.");
+      }
+      saiuEm.current = null;
+    });
+    return () => sub.remove();
+  }, [estado, encerrar]);
+
+  const aoEntrar = useCallback(async (t: string, email: string) => {
+    const sessaoLida = await lerSessao(t, email); // sem conexão/erro: o Login mostra a mensagem
+    await garantirEmpresa(sessaoLida.empresaId);
+    await salvarUltimoEmail(email);
+    setSessao(sessaoLida);
+    setToken(t);
+    setAviso("");
+    setEstado("pronto");
+  }, []);
+
+  async function sair() {
+    if (!sessao) return encerrar();
+    const n = await vendasNaoEnviadas(sessao.email);
+    if (n > 0) return Alert.alert("Vendas não enviadas", `Há ${n} venda(s) aguardando internet. Conecte e aguarde o envio antes de sair.`);
+    Alert.alert("Sair", "Deseja sair da conta?", [{ text: "Cancelar", style: "cancel" }, { text: "Sair", style: "destructive", onPress: () => void encerrar() }]);
+  }
 
   return (
     <View style={s.tela}>
       <StatusBar style="dark" />
       {estado === "carregando" && <ActivityIndicator style={{ flex: 1 }} color={cor.verde} />}
-      {estado === "login" && <Login aoEntrar={async (t) => { await salvarToken(t); await abrirSessao(t); }} />}
-      {estado === "pronto" && token && (
+      {estado === "login" && <Login aviso={aviso} aoEntrar={aoEntrar} />}
+      {estado === "pronto" && token && sessao && (
         <Shell
           token={token}
           sessao={sessao}
-          aoExpirar={encerrar}
-          aoSair={async () => {
-            const n = await vendasNaoEnviadas();
-            if (n > 0) return Alert.alert("Vendas não enviadas", `Há ${n} venda(s) aguardando internet. Conecte e aguarde o envio antes de sair.`);
-            Alert.alert("Sair", "Deseja sair da conta?", [{ text: "Cancelar", style: "cancel" }, { text: "Sair", style: "destructive", onPress: encerrar }]);
-          }}
-          renderPdv={(voltar) => <Pdv token={token} sessao={sessao} aoExpirar={encerrar} aoVoltar={voltar} />}
+          aoExpirar={() => void encerrar("Sua sessão expirou. Entre novamente.")}
+          aoSair={sair}
+          renderPdv={(voltar) => <Pdv token={token} sessao={sessao} aoExpirar={() => void encerrar("Sua sessão expirou. Entre novamente.")} aoSair={sair} aoVoltar={voltar} />}
         />
       )}
     </View>
   );
 }
 
-function Login({ aoEntrar }: { aoEntrar: (token: string) => Promise<void> }) {
+function Login({ aviso, aoEntrar }: { aviso: string; aoEntrar: (token: string, email: string) => Promise<void> }) {
   const [email, setEmail] = useState("");
+  useEffect(() => { void lerUltimoEmail().then((e) => e && setEmail(e)); }, []);
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -78,9 +92,10 @@ function Login({ aoEntrar }: { aoEntrar: (token: string) => Promise<void> }) {
     setErro("");
     setEnviando(true);
     try {
-      await aoEntrar(await entrar(email.trim(), senha));
+      const e = email.trim().toLowerCase();
+      await aoEntrar(await entrar(e, senha), e);
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não foi possível entrar.");
+      setErro(e instanceof ErroApi && e.status === 0 ? "Sem internet. O login precisa de conexão; as vendas já salvas no aparelho não se perdem." : e instanceof Error ? e.message : "Não foi possível entrar.");
     } finally {
       setEnviando(false);
       setSenha("");
@@ -91,7 +106,8 @@ function Login({ aoEntrar }: { aoEntrar: (token: string) => Promise<void> }) {
   return (
     <KeyboardAvoidingView style={s.centro} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <Text style={s.marca}>NKway</Text>
-      <Text style={s.sub}>Entre com sua conta</Text>
+      <Text style={s.sub}>Entre com seu usuário</Text>
+      {!!aviso && <Text style={s.faixa}>{aviso}</Text>}
       <TextInput style={s.campo} placeholder="E-mail" autoCapitalize="none" autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} />
       <TextInput style={s.campo} placeholder="Senha" secureTextEntry autoComplete="password" value={senha} onChangeText={setSenha} onSubmitEditing={enviar} />
       {!!erro && <Text style={s.erro}>{erro}</Text>}
@@ -104,7 +120,8 @@ function Login({ aoEntrar }: { aoEntrar: (token: string) => Promise<void> }) {
 
 type Linha = ItemVenda;
 
-function Pdv({ token, sessao, aoExpirar, aoVoltar }: { token: string; sessao: Sessao | null; aoExpirar: () => void; aoVoltar: () => void }) {
+function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; sessao: Sessao; aoExpirar: () => void; aoSair: () => void; aoVoltar: () => void }) {
+  const usuario = sessao.email;
   const [texto, setTexto] = useState("");
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [carrinho, setCarrinho] = useState<Linha[]>([]);
@@ -122,16 +139,17 @@ function Pdv({ token, sessao, aoExpirar, aoVoltar }: { token: string; sessao: Se
   textoAtual.current = texto;
 
   const atualizarFila = useCallback(async () => {
-    const r = await resumoFila();
+    const r = await resumoFila(usuario);
     setFila({ pendentes: r.pendentes, recusadas: r.recusadas.length });
+    if (r.deOutros.length) setAviso(`${r.deOutros.reduce((n, o) => n + o.n, 0)} venda(s) de outro usuário aguardam ele entrar para enviar.`);
     if (r.recusadas[0]) setAviso(`Venda recusada pelo servidor: ${r.recusadas[0].erro ?? "verifique no NKway web"}`);
-  }, []);
+  }, [usuario]);
 
   // Uma rodada: envia fila → lê caixa → sincroniza catálogo. Tudo tolera falta de internet.
   const rodada = useCallback(async () => {
     setOcupado(true);
     try {
-      const envio = await enviarPendentes(token);
+      const envio = await enviarPendentes(token, usuario);
       if (envio.sessaoExpirada) return aoExpirar();
       try { setCaixa(await lerEstadoCaixa(token)); } catch (e) { if (e instanceof ErroApi && e.status === 401) return aoExpirar(); }
       const r = await sincronizar(token);
@@ -150,7 +168,7 @@ function Pdv({ token, sessao, aoExpirar, aoVoltar }: { token: string; sessao: Se
   useEffect(() => {
     void rodada();
     const a = AppState.addEventListener("change", (st) => st === "active" && void rodada());
-    const t = setInterval(() => void enviarPendentes(token).then(atualizarFila), 60000);
+    const t = setInterval(() => void enviarPendentes(token, usuario).then(atualizarFila), 60000);
     return () => { a.remove(); clearInterval(t); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -172,12 +190,12 @@ function Pdv({ token, sessao, aoExpirar, aoVoltar }: { token: string; sessao: Se
   }
 
   async function finalizar(forma: FormaPagamento) {
-    await enfileirar(carrinho, forma);
+    await enfileirar(carrinho, forma, usuario);
     setCarrinho([]);
     setCobrando(false);
     setAviso("Venda salva. Enviando…");
     await atualizarFila();
-    const r = await enviarPendentes(token);
+    const r = await enviarPendentes(token, usuario);
     if (r.sessaoExpirada) return aoExpirar();
     setAviso(r.enviadas ? "Venda enviada ✓" : "Sem conexão. A venda será enviada automaticamente.");
     await atualizarFila();
@@ -226,11 +244,9 @@ function Pdv({ token, sessao, aoExpirar, aoVoltar }: { token: string; sessao: Se
     setDiag(await diagnosticar(token));
   }
 
-  async function sair() {
+  function sair() {
     setPainel(null);
-    const n = await vendasNaoEnviadas();
-    if (n > 0) return Alert.alert("Vendas não enviadas", `Há ${n} venda(s) aguardando internet. Conecte e aguarde o envio antes de sair.`);
-    Alert.alert("Sair", "Deseja sair da conta?", [{ text: "Cancelar", style: "cancel" }, { text: "Sair", style: "destructive", onPress: aoExpirar }]);
+    aoSair();
   }
 
   return (
@@ -238,7 +254,7 @@ function Pdv({ token, sessao, aoExpirar, aoVoltar }: { token: string; sessao: Se
       <View style={s.topo}>
         <Pressable onPress={aoVoltar} hitSlop={12} style={{ marginRight: 12 }}><Text style={s.link}>‹ Início</Text></Pressable>
         <View style={{ flex: 1 }}>
-          <Text style={s.titulo} numberOfLines={1}>{sessao?.empresa || "NKway"}</Text>
+          <Text style={s.titulo} numberOfLines={1}>{sessao.empresa || "NKway"}</Text>
           <Text style={s.sub} numberOfLines={1}>
             {caixa ? caixa.rotulo : "Caixa: sem leitura"}{fila.pendentes ? ` · ${fila.pendentes} a enviar` : ""}{fila.recusadas ? ` · ${fila.recusadas} recusada(s)` : ""}
           </Text>
