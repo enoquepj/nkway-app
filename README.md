@@ -1,31 +1,27 @@
-# nkway-app — Etapa 4 / Fase 2 (esqueleto mínimo)
+# NKway — App Android (Etapa 4 · Fase 2)
 
-App Android (React Native + Expo) do NKWAY. **Repositório SEPARADO** do site.
-O app **não** acessa banco, não guarda A1/CSC/segredos e **não** decide regra de negócio
-(esperados de caixa, numeração fiscal, estoque, troco, gaveta, permissões, bloqueio ficam no servidor).
+Esqueleto mínimo do app React Native/Expo (SDK 58). Ele fala **só** com a API pública `https://nkway.vercel.app`. O app nunca conecta direto no banco e não guarda certificado A1, CSC, senha do banco ou qualquer segredo.
 
-## O que já está pronto
-- Login `POST /api/mobile/entrar` → token Bearer HMAC 12h guardado no **Keystore** (`expo-secure-store`).
-- Cliente HTTP único (`src/api/cliente.ts`) com `Authorization: Bearer`, tratamento de `401` (limpa token e volta ao login) e de "sem internet".
-- `GET /api/mobile/sessao` na abertura (usuário, empresa, permissões, `bloqueada`, `somenteLeitura`).
-- Cache **SQLite** do catálogo (`src/db/catalogo.ts`) alimentado por `GET /api/mobile/sync`:
-  - delta: `?cursor=<ISO salvo>`; completo: `?full=1` (na 1ª vez e a cada 24 h).
-- Tela inicial com contagem do cache, cursor, botões de sincronizar e busca local por nome/SKU/GTIN.
+## O que já faz
+- **Login:** `POST /api/mobile/entrar` com `{ email, senha }`. O token (12h) fica no Keystore do Android (`expo-secure-store`).
+- **Sessão:** `GET /api/mobile/sessao` com `Authorization: Bearer`. Um 401 apaga o token e volta ao login.
+- **Catálogo offline:** `GET /api/mobile/sync`. Faz delta por `?cursor=` e um full a cada 24h, ou quando não há cursor, com cache em SQLite (`expo-sqlite`). Puxar a lista para baixo sincroniza.
+- **PDV simples:** tocar no produto adiciona ao carrinho; segurar remove 1. **Cobrar** abre três botões: Dinheiro, Cartão e Pix.
+- **Venda com fila (`idFila`):** cada venda recebe um UUID criado uma única vez e fica salva no SQLite. É enviada para `POST /api/mobile/vendas` na hora ou quando a internet voltar: ao abrir o app, a cada 60s ou ao puxar a lista. O reenvio usa o mesmo `idFila`; uma resposta 409 conta como já registrada. Vendas recusadas pela regra do servidor aparecem como "recusada", e o app não tenta reenviá-las sozinho.
+- **Caixa:** mostra aberto/fechado via `GET /api/mobile/caixa/estado`. Abrir, fechar (cego), suprimento e sangria continuam no NKway web.
+- **Sair:** fica bloqueado enquanto houver venda não enviada. Ao sair, apaga o token e o catálogo.
 
-## Como rodar (prompt de comando)
-1. Copie esta pasta para um repositório novo chamado `nkway-app` (fora do repo do site).
-2. `npm install`
-3. `npx expo start` → abra no Expo Go ou `npx expo run:android`.
-4. Entre com um usuário do NKWAY (ex.: demo@nkway.com.br / nkway123 no ambiente de demonstração).
+Total, troco, estoque, numeração fiscal e permissões: **só o servidor calcula**. O valor no app é apenas uma estimativa.
 
-A URL do servidor fica em `app.json` → `expo.extra.apiBase` (padrão `https://nkway.vercel.app`).
+Regras de caixa, numeração fiscal, estoque, troco, gaveta, permissões e bloqueio ficam **no servidor**, nunca no app.
 
-## Próximos passos (um por vez)
-1. Fila local de vendas (SQLite) com `idFila` gerado no aparelho e envio para `POST /api/mobile/vendas` (sem duplicar).
-2. Caixa: abrir / suprimento / sangria / fechamento cego pelas rotas `/api/mobile/caixa/*`.
-3. Leitor de código de barras (expo-camera) na busca.
-4. Build assinado com EAS (`eas build -p android --profile producao`). A impressão digital SHA-256 do
-   certificado sai do build (`eas credentials`) e só então vai para `/.well-known/assetlinks.json` no site. **Nunca inventar nem versionar a chave.**
+## Pendente de conferência
+Os nomes dos campos da resposta de `entrar` e `sync` foram lidos de forma tolerante (`token`, `produtos`/`itens`, `cursor`/`proximoCursor`, `removidos`). O corpo da venda é montado em uma única função, `montarCorpo`, em `src/fila.ts`: `{ idFila, criadaEm, itens: [{ produtoId, quantidade }], pagamentos: [{ forma }] }`. Confira tudo com `APP_ANDROID_ETAPA4.md` §3 do repositório oficial.
 
-## Proibido neste repo
-- `@supabase/supabase-js`, `DATABASE_URL`, qualquer senha/segredo, A1, CSC, `.env` versionado, keystore versionado.
+## Testar no celular (prompt de comando, na pasta do projeto)
+1. `npm install`
+2. `npx expo start`
+3. No Android, instale o app **Expo Go** e leia o QR code.
+
+## Próximos passos
+Venda pela fila (`idFila`) usando as rotas mobile existentes → PDV simplificado para celular → build de teste (EAS) → TWA/Play com `assetlinks.json` usando a impressão digital SHA-256 real da assinatura.

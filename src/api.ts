@@ -1,0 +1,68 @@
+import Constants from "expo-constants";
+
+// Só a URL pública do servidor. Nenhum segredo, certificado ou senha fica no app.
+const API_URL = String(Constants.expoConfig?.extra?.apiUrl ?? "https://nkway.vercel.app").replace(/\/$/, "");
+
+export class ErroApi extends Error {
+  constructor(public status: number, mensagem: string) {
+    super(mensagem);
+  }
+}
+
+type Opcoes = { metodo?: "GET" | "POST"; token?: string | null; corpo?: unknown };
+
+export async function chamar<T = Record<string, unknown>>(caminho: string, { metodo = "GET", token, corpo }: Opcoes = {}): Promise<T> {
+  const controle = new AbortController();
+  const limite = setTimeout(() => controle.abort(), 20000);
+  let resposta: Response;
+  try {
+    resposta = await fetch(`${API_URL}${caminho}`, {
+      method: metodo,
+      headers: {
+        Accept: "application/json",
+        ...(corpo !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: corpo !== undefined ? JSON.stringify(corpo) : undefined,
+      signal: controle.signal,
+    });
+  } catch {
+    throw new ErroApi(0, "Sem conexão com o servidor.");
+  } finally {
+    clearTimeout(limite);
+  }
+
+  let dados: Record<string, unknown> = {};
+  try {
+    dados = await resposta.json();
+  } catch {
+    // resposta sem JSON
+  }
+  if (!resposta.ok || dados.ok === false) {
+    const erro = typeof dados.erro === "string" ? dados.erro : `Erro ${resposta.status}`;
+    throw new ErroApi(resposta.status, erro);
+  }
+  return dados as T;
+}
+
+/** Contrato confirmado em produção: POST /api/mobile/entrar com { email, senha }. */
+export async function entrar(email: string, senha: string): Promise<string> {
+  const dados = await chamar<Record<string, unknown>>("/api/mobile/entrar", { metodo: "POST", corpo: { email, senha } });
+  const token = dados.token ?? dados.accessToken ?? (dados.sessao as Record<string, unknown> | undefined)?.token;
+  if (typeof token !== "string" || !token) throw new ErroApi(500, "O servidor não devolveu o token.");
+  return token;
+}
+
+export type Sessao = { usuario: string; empresa: string; bruto: Record<string, unknown> };
+
+/** GET /api/mobile/sessao — 401 significa token vencido (12h) ou inválido. */
+export async function lerSessao(token: string): Promise<Sessao> {
+  const dados = await chamar<Record<string, unknown>>("/api/mobile/sessao", { token });
+  const usuario = (dados.usuario ?? {}) as Record<string, unknown>;
+  const empresa = (dados.empresa ?? {}) as Record<string, unknown>;
+  return {
+    usuario: String(usuario.nome ?? usuario.email ?? dados.nome ?? "Usuário"),
+    empresa: String(empresa.nome ?? empresa.fantasia ?? dados.empresaNome ?? ""),
+    bruto: dados,
+  };
+}

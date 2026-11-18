@@ -1,21 +1,24 @@
 {
   "expo": {
-    "name": "NKWAY",
+    "name": "NKway",
     "slug": "nkway-app",
     "version": "0.1.0",
-    "orientation": "default",
-    "scheme": "nkway",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "backgroundColor": "#0f172a",
     "android": {
       "package": "br.com.nkway.app",
-      "versionCode": 1,
-      "adaptiveIcon": { "backgroundColor": "#0284c7" },
-      "permissions": ["INTERNET"]
+      "adaptiveIcon": {
+        "backgroundColor": "#20392E",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
     },
     "plugins": ["expo-secure-store", "expo-sqlite"],
     "extra": {
-      "apiBase": "https://nkway.vercel.app"
+      "apiUrl": "https://nkway.vercel.app"
     }
   }
 }
