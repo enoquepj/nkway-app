@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "NKWAY",
+    "slug": "nkway-app",
+    "version": "0.1.0",
+    "orientation": "default",
+    "scheme": "nkway",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#0f172a",
+    "android": {
+      "package": "br.com.nkway.app",
+      "versionCode": 1,
+      "adaptiveIcon": { "backgroundColor": "#0284c7" },
+      "permissions": ["INTERNET"]
+    },
+    "plugins": ["expo-secure-store", "expo-sqlite"],
+    "extra": {
+      "apiBase": "https://nkway.vercel.app"
+    }
+  }
+}

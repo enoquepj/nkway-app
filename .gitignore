@@ -1,0 +1,12 @@
+node_modules/
+.expo/
+dist/
+android/
+ios/
+*.keystore
+*.jks
+*.p12
+*.pfx
+.env
+.env.*
+google-services.json

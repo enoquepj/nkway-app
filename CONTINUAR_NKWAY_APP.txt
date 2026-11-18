@@ -1,0 +1,24 @@
+CONTINUAR NKWAY-APP (ETAPA 4 · FASE 2) — cole como primeira mensagem no próximo chat
+
+0. CONFERÊNCIA (leitura): GET https://nkway.vercel.app/api/health → {"ok":true}
+   GET https://nkway.vercel.app/api/versao → conferir SHA do site (em 2026-11-17: 37e37d0).
+
+ESTADO: esqueleto mínimo criado (login + Keystore + cliente HTTP Bearer + GET /api/mobile/sessao +
+cache SQLite via GET /api/mobile/sync delta/full + busca local). Pasta: nkway-app/ (repo separado).
+
+CONTRATOS CONFERIDOS EM PRODUÇÃO:
+- POST /api/mobile/entrar {email,senha} → {ok,token,tokenType:"Bearer",expiresIn:43200,usuario,empresa}
+  erro: 401 {ok:false,erro:"Informe e-mail e senha."}
+- GET /api/mobile/sessao → {ok,usuario,empresa,permissoes,bloqueada,somenteLeitura}
+  sem token: 401 {ok:false,erro:"Sessão expirada. Entre novamente."}
+- GET /api/mobile/sync[?cursor=ISO | ?full=1] → {ok,produtos[],clientes[],config,servidorEm,cursor,full}
+- POST /api/mobile/vendas (GET → 405) · POST /api/mobile/caixa/abrir · POST /api/mobile/caixa/fechar
+  (detalhes das 9 rotas: APP_ANDROID_ETAPA4.md §3 no repo do site)
+
+PRÓXIMA TAREFA (uma por vez):
+1) Fila local de vendas com idFila (UUID no aparelho) + envio POST /api/mobile/vendas + reenvio sem duplicar.
+2) Caixa (abrir/suprimento/sangria/fechamento cego) pelas rotas /api/mobile/caixa/*.
+3) EAS build assinado → SHA-256 real → assetlinks.json no site (nunca inventar/versionar chave).
+
+REGRAS: regra de negócio só no servidor · nada de segredo/A1/CSC/.env/keystore no app ou no repo ·
+não editar package.json à mão (usar npx expo install) · português simples · um caminho por vez.
