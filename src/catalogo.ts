@@ -83,6 +83,17 @@ export async function buscar(texto: string): Promise<Produto[]> {
   );
 }
 
+/** Leitor de código de barras: busca exata pelo código. */
+export async function porCodigo(codigo: string): Promise<Produto | null> {
+  const db = await abrir();
+  return db.getFirstAsync<Produto>("SELECT id, nome, preco, codigo FROM produtos WHERE codigo = ? LIMIT 1", codigo.trim());
+}
+
+export async function contarProdutos(): Promise<number> {
+  const r = await (await abrir()).getFirstAsync<{ n: number }>("SELECT COUNT(*) n FROM produtos");
+  return r?.n ?? 0;
+}
+
 export async function ultimaSync(): Promise<number | null> {
   const valor = await meta(await abrir(), "ultimaSync");
   return valor ? Number(valor) : null;

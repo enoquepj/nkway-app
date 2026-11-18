@@ -2,8 +2,12 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, AppState, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { entrar, ErroApi, lerSessao, type Sessao } from "./src/api";
-import { lerEstadoCaixa, type EstadoCaixa } from "./src/caixa";
-import { buscar, limparCache, sincronizar, ultimaSync, type Produto } from "./src/catalogo";
+import { CameraView, useCameraPermissions } from "expo-camera";
+import { ScrollView } from "react-native";
+import { abrirCaixa, fecharCaixa, lerEstadoCaixa, lerValor, type EstadoCaixa } from "./src/caixa";
+import { buscar, limparCache, porCodigo, sincronizar, ultimaSync, type Produto } from "./src/catalogo";
+import { diagnosticar } from "./src/diagnostico";
+import { Shell } from "./src/Shell";
 import { enfileirar, enviarPendentes, resumoFila, vendasNaoEnviadas, type FormaPagamento, type ItemVenda } from "./src/fila";
 import { apagarToken, lerToken, salvarToken } from "./src/token";
 
@@ -47,7 +51,19 @@ export default function App() {
       <StatusBar style="dark" />
       {estado === "carregando" && <ActivityIndicator style={{ flex: 1 }} color={cor.verde} />}
       {estado === "login" && <Login aoEntrar={async (t) => { await salvarToken(t); await abrirSessao(t); }} />}
-      {estado === "pronto" && token && <Pdv token={token} sessao={sessao} aoExpirar={encerrar} />}
+      {estado === "pronto" && token && (
+        <Shell
+          token={token}
+          sessao={sessao}
+          aoExpirar={encerrar}
+          aoSair={async () => {
+            const n = await vendasNaoEnviadas();
+            if (n > 0) return Alert.alert("Vendas não enviadas", `Há ${n} venda(s) aguardando internet. Conecte e aguarde o envio antes de sair.`);
+            Alert.alert("Sair", "Deseja sair da conta?", [{ text: "Cancelar", style: "cancel" }, { text: "Sair", style: "destructive", onPress: encerrar }]);
+          }}
+          renderPdv={(voltar) => <Pdv token={token} sessao={sessao} aoExpirar={encerrar} aoVoltar={voltar} />}
+        />
+      )}
     </View>
   );
 }
@@ -88,7 +104,7 @@ function Login({ aoEntrar }: { aoEntrar: (token: string) => Promise<void> }) {
 
 type Linha = ItemVenda;
 
-function Pdv({ token, sessao, aoExpirar }: { token: string; sessao: Sessao | null; aoExpirar: () => void }) {
+function Pdv({ token, sessao, aoExpirar, aoVoltar }: { token: string; sessao: Sessao | null; aoExpirar: () => void; aoVoltar: () => void }) {
   const [texto, setTexto] = useState("");
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [carrinho, setCarrinho] = useState<Linha[]>([]);
@@ -97,6 +113,11 @@ function Pdv({ token, sessao, aoExpirar }: { token: string; sessao: Sessao | nul
   const [fila, setFila] = useState({ pendentes: 0, recusadas: 0 });
   const [aviso, setAviso] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  const [painel, setPainel] = useState<null | "menu" | "abrir" | "fechar" | "diag" | "scanner">(null);
+  const [valor, setValor] = useState("");
+  const [diag, setDiag] = useState("");
+  const [permissao, pedirPermissao] = useCameraPermissions();
+  const lido = useRef(0);
   const textoAtual = useRef(texto);
   textoAtual.current = texto;
 
@@ -162,7 +183,51 @@ function Pdv({ token, sessao, aoExpirar }: { token: string; sessao: Sessao | nul
     await atualizarFila();
   }
 
+  async function operarCaixa(tipo: "abrir" | "fechar") {
+    const n = lerValor(valor);
+    if (n === null) return Alert.alert("Valor inválido", "Digite o valor em reais, por exemplo 100,00.");
+    setOcupado(true);
+    try {
+      const msg = tipo === "abrir" ? await abrirCaixa(token, n) : await fecharCaixa(token, n);
+      setPainel(null);
+      setValor("");
+      Alert.alert(tipo === "abrir" ? "Abertura" : "Fechamento", msg);
+      setCaixa(await lerEstadoCaixa(token));
+    } catch (e) {
+      if (e instanceof ErroApi && e.status === 401) return aoExpirar();
+      Alert.alert("Não foi possível", e instanceof Error ? e.message : "Tente novamente.");
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function abrirScanner() {
+    setPainel(null);
+    const p = permissao?.granted ? permissao : await pedirPermissao();
+    if (!p.granted) return Alert.alert("Câmera", "Permita o uso da câmera para ler códigos de barras.");
+    setPainel("scanner");
+  }
+
+  async function aoLer(codigo: string) {
+    if (Date.now() - lido.current < 1500) return; // evita ler o mesmo código várias vezes
+    lido.current = Date.now();
+    const p = await porCodigo(codigo);
+    if (p) {
+      adicionar(p);
+      setAviso(`+1 ${p.nome}`);
+    } else {
+      setAviso(`Código ${codigo} não encontrado no catálogo salvo.`);
+    }
+  }
+
+  async function abrirDiagnostico() {
+    setPainel("diag");
+    setDiag("Consultando…");
+    setDiag(await diagnosticar(token));
+  }
+
   async function sair() {
+    setPainel(null);
     const n = await vendasNaoEnviadas();
     if (n > 0) return Alert.alert("Vendas não enviadas", `Há ${n} venda(s) aguardando internet. Conecte e aguarde o envio antes de sair.`);
     Alert.alert("Sair", "Deseja sair da conta?", [{ text: "Cancelar", style: "cancel" }, { text: "Sair", style: "destructive", onPress: aoExpirar }]);
@@ -171,18 +236,26 @@ function Pdv({ token, sessao, aoExpirar }: { token: string; sessao: Sessao | nul
   return (
     <View style={{ flex: 1 }}>
       <View style={s.topo}>
+        <Pressable onPress={aoVoltar} hitSlop={12} style={{ marginRight: 12 }}><Text style={s.link}>‹ Início</Text></Pressable>
         <View style={{ flex: 1 }}>
           <Text style={s.titulo} numberOfLines={1}>{sessao?.empresa || "NKway"}</Text>
           <Text style={s.sub} numberOfLines={1}>
             {caixa ? caixa.rotulo : "Caixa: sem leitura"}{fila.pendentes ? ` · ${fila.pendentes} a enviar` : ""}{fila.recusadas ? ` · ${fila.recusadas} recusada(s)` : ""}
           </Text>
         </View>
-        <Pressable onPress={sair} hitSlop={12}><Text style={s.link}>Sair</Text></Pressable>
+        <Pressable onPress={() => setPainel("menu")} hitSlop={12}><Text style={[s.link, { fontSize: 26 }]}>⋯</Text></Pressable>
       </View>
 
-      {caixa && !caixa.aberto && <Text style={s.faixa}>Caixa fechado. Abra o caixa no NKway web; o servidor recusa vendas sem caixa aberto.</Text>}
+      {caixa && !caixa.aberto && (
+        <Pressable onPress={() => { setValor(""); setPainel("abrir"); }}>
+          <Text style={s.faixa}>Caixa fechado. Toque aqui para abrir o caixa.</Text>
+        </Pressable>
+      )}
 
-      <TextInput style={[s.campo, { marginHorizontal: 16, marginTop: 8 }]} placeholder="Buscar produto ou código" value={texto} onChangeText={setTexto} />
+      <View style={{ flexDirection: "row", gap: 8, marginHorizontal: 16, marginTop: 8, alignItems: "center" }}>
+        <TextInput style={[s.campo, { flex: 1, marginTop: 0 }]} placeholder="Buscar produto ou código" value={texto} onChangeText={setTexto} />
+        <Pressable style={s.camera} onPress={abrirScanner} accessibilityLabel="Ler código de barras"><Text style={{ fontSize: 24 }}>📷</Text></Pressable>
+      </View>
       <Text style={s.aviso} numberOfLines={2}>{ocupado ? "Sincronizando…" : aviso}</Text>
 
       <FlatList
@@ -229,7 +302,67 @@ function Pdv({ token, sessao, aoExpirar }: { token: string; sessao: Sessao | nul
           <Pressable onPress={() => setCobrando(false)} style={{ alignItems: "center", padding: 14 }}><Text style={s.link}>Voltar</Text></Pressable>
         </View>
       )}
+
+      {painel === "menu" && (
+        <View style={s.painel}>
+          {caixa?.aberto
+            ? <Opcao texto="Fechar caixa" onPress={() => { setValor(""); setPainel("fechar"); }} />
+            : <Opcao texto="Abrir caixa" onPress={() => { setValor(""); setPainel("abrir"); }} />}
+          <Opcao texto="Sincronizar agora" onPress={() => { setPainel(null); void rodada(); }} />
+          <Opcao texto="Diagnóstico" onPress={abrirDiagnostico} />
+          <Opcao texto="Sair da conta" perigo onPress={sair} />
+          <Pressable onPress={() => setPainel(null)} style={{ alignItems: "center", padding: 14 }}><Text style={s.link}>Voltar</Text></Pressable>
+        </View>
+      )}
+
+      {(painel === "abrir" || painel === "fechar") && (
+        <View style={s.painel}>
+          <Text style={s.titulo}>{painel === "abrir" ? "Abrir caixa" : "Fechar caixa"}</Text>
+          <Text style={s.sub}>
+            {painel === "abrir" ? "Informe o fundo de troco que está na gaveta." : "Conte o dinheiro da gaveta e informe o total. O valor esperado não é mostrado (fechamento cego)."}
+          </Text>
+          <TextInput style={[s.campo, { fontSize: 24 }]} placeholder="0,00" keyboardType="decimal-pad" value={valor} onChangeText={setValor} autoFocus />
+          <Pressable style={[s.botao, ocupado && { opacity: 0.5 }]} disabled={ocupado} onPress={() => operarCaixa(painel)}>
+            {ocupado ? <ActivityIndicator color="#fff" /> : <Text style={s.botaoTexto}>{painel === "abrir" ? "Abrir caixa" : "Fechar caixa"}</Text>}
+          </Pressable>
+          <Pressable onPress={() => setPainel(null)} style={{ alignItems: "center", padding: 14 }}><Text style={s.link}>Voltar</Text></Pressable>
+        </View>
+      )}
+
+      {painel === "diag" && (
+        <View style={[s.painel, { maxHeight: "80%" }]}>
+          <Text style={s.titulo}>Diagnóstico</Text>
+          <Text style={s.sub}>Mostra só os nomes dos campos, sem valores. Pode tirar print e enviar.</Text>
+          <ScrollView style={{ marginTop: 12 }}><Text selectable style={s.codigo}>{diag}</Text></ScrollView>
+          <Pressable onPress={() => setPainel(null)} style={{ alignItems: "center", padding: 14 }}><Text style={s.link}>Fechar</Text></Pressable>
+        </View>
+      )}
+
+      {painel === "scanner" && (
+        <View style={StyleSheet.absoluteFill}>
+          <CameraView
+            style={{ flex: 1 }}
+            facing="back"
+            barcodeScannerSettings={{ barcodeTypes: ["ean13", "ean8", "upc_a", "upc_e", "code128", "code39", "qr"] }}
+            onBarcodeScanned={({ data }) => void aoLer(data)}
+          />
+          <View style={s.scannerRodape}>
+            <Text style={[s.sub, { color: "#fff", textAlign: "center" }]} numberOfLines={2}>{aviso || "Aponte para o código de barras"}</Text>
+            <Pressable style={s.botao} onPress={() => setPainel(null)}>
+              <Text style={s.botaoTexto}>{qtd ? `Concluir · ${qtd} ${qtd === 1 ? "item" : "itens"}` : "Fechar câmera"}</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
     </View>
+  );
+}
+
+function Opcao({ texto, onPress, perigo }: { texto: string; onPress: () => void; perigo?: boolean }) {
+  return (
+    <Pressable style={s.opcao} onPress={onPress}>
+      <Text style={[s.opcaoTexto, perigo && { color: cor.erro }]}>{texto}</Text>
+    </Pressable>
   );
 }
 
@@ -253,5 +386,10 @@ const s = StyleSheet.create({
   preco: { fontSize: 16, fontWeight: "700", color: cor.verde, marginLeft: 12 },
   barra: { position: "absolute", left: 0, right: 0, bottom: 0, flexDirection: "row", alignItems: "center", gap: 16, padding: 16, paddingBottom: 28, backgroundColor: cor.papel, borderTopWidth: 1, borderColor: cor.linha },
   cobrar: { flex: 1, marginTop: 0 },
+  camera: { width: 54, height: 54, borderRadius: 12, borderWidth: 1, borderColor: cor.linha, backgroundColor: cor.papel, alignItems: "center", justifyContent: "center" },
+  opcao: { paddingVertical: 18, borderBottomWidth: 1, borderColor: cor.linha },
+  opcaoTexto: { fontSize: 17, fontWeight: "600", color: cor.tinta },
+  codigo: { fontFamily: Platform.OS === "android" ? "monospace" : "Menlo", fontSize: 12, color: cor.tinta },
+  scannerRodape: { position: "absolute", left: 0, right: 0, bottom: 0, padding: 20, paddingBottom: 32, backgroundColor: "rgba(0,0,0,0.6)" },
   painel: { position: "absolute", left: 0, right: 0, bottom: 0, padding: 20, paddingBottom: 28, backgroundColor: cor.papel, borderTopLeftRadius: 20, borderTopRightRadius: 20, borderTopWidth: 1, borderColor: cor.linha },
 });

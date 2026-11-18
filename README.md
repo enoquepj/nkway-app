@@ -3,12 +3,17 @@
 Esqueleto mínimo do app React Native/Expo (SDK 58). Ele fala **só** com a API pública `https://nkway.vercel.app`. O app nunca conecta direto no banco e não guarda certificado A1, CSC, senha do banco ou qualquer segredo.
 
 ## O que já faz
+- **Tela principal (estilo painel):** barra superior com logo, menu ☰ e empresa/usuário (tocar = sair). Cartão com abas **Vendas / Financeiro / Estoque** e botão verde **Nova Venda**, que abre o PDV do celular.
+- **Menu lateral ☰:** Home · Catálogo (Produtos) · Vendas (Nova venda no PDV celular, PDV completo web, Clientes) · Estoque · Financeiro (Caixa, Financeiro) · Relatórios · Configurações (Configurações, Usuários). Os itens web abrem a página do NKway dentro do app (WebView), só no domínio do NKway. Na primeira vez, é preciso entrar com o mesmo e-mail e senha. Agenda, Loja e Compras ainda não existem no NKway web.
+- **Botão voltar do Android:** fecha o menu, volta a página web e depois retorna à Home.
 - **Login:** `POST /api/mobile/entrar` com `{ email, senha }`. O token (12h) fica no Keystore do Android (`expo-secure-store`).
 - **Sessão:** `GET /api/mobile/sessao` com `Authorization: Bearer`. Um 401 apaga o token e volta ao login.
 - **Catálogo offline:** `GET /api/mobile/sync`. Faz delta por `?cursor=` e um full a cada 24h, ou quando não há cursor, com cache em SQLite (`expo-sqlite`). Puxar a lista para baixo sincroniza.
 - **PDV simples:** tocar no produto adiciona ao carrinho; segurar remove 1. **Cobrar** abre três botões: Dinheiro, Cartão e Pix.
 - **Venda com fila (`idFila`):** cada venda recebe um UUID criado uma única vez e fica salva no SQLite. É enviada para `POST /api/mobile/vendas` na hora ou quando a internet voltar: ao abrir o app, a cada 60s ou ao puxar a lista. O reenvio usa o mesmo `idFila`; uma resposta 409 conta como já registrada. Vendas recusadas pela regra do servidor aparecem como "recusada", e o app não tenta reenviá-las sozinho.
-- **Caixa:** mostra aberto/fechado via `GET /api/mobile/caixa/estado`. Abrir, fechar (cego), suprimento e sangria continuam no NKway web.
+- **Caixa:** mostra aberto/fechado via `GET /api/mobile/caixa/estado`. Pelo menu ☰, abre o caixa com o fundo de troco (`POST caixa/abrir`) e faz o fechamento cego, enviando só o valor contado (`POST caixa/fechar`); o esperado nunca aparece. Suprimento e sangria continuam no NKway web.
+- **Leitor de código de barras:** botão 📷 ao lado da busca (expo-camera); cada leitura adiciona 1 unidade do produto do catálogo salvo.
+- **Diagnóstico (menu ☰):** mostra o status HTTP e só os NOMES dos campos de `sessao`, `caixa/estado` e `sync`, sem valores, token ou dados pessoais. Serve para ajustar o formato das respostas.
 - **Sair:** fica bloqueado enquanto houver venda não enviada. Ao sair, apaga o token e o catálogo.
 
 Total, troco, estoque, numeração fiscal e permissões: **só o servidor calcula**. O valor no app é apenas uma estimativa.

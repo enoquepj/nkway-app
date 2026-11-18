@@ -90,6 +90,17 @@ export async function resumoFila() {
   return { pendentes: conta("pendente"), enviadas: conta("enviada"), recusadas };
 }
 
+/** Vendas feitas HOJE neste aparelho (enviadas + pendentes). Não é o total da loja. */
+export async function vendasHoje() {
+  const db = await tabela();
+  const inicio = new Date();
+  inicio.setHours(0, 0, 0, 0);
+  const r = await db.getFirstAsync<{ n: number }>(
+    "SELECT COUNT(*) n FROM fila_vendas WHERE criadaEm >= ? AND estado <> 'erro'", inicio.getTime(),
+  );
+  return r?.n ?? 0;
+}
+
 /** Só permite sair sem perder vendas: retorna quantas ainda não foram enviadas. */
 export async function vendasNaoEnviadas() {
   const db = await tabela();
