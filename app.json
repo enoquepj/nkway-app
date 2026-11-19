@@ -14,15 +14,28 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "plugins": [
       "expo-secure-store",
       "expo-sqlite",
-      ["expo-camera", { "cameraPermission": "O NKway usa a câmera para ler o código de barras dos produtos." }]
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "O NKway usa a câmera para ler o código de barras dos produtos."
+        }
+      ]
     ],
     "extra": {
-      "apiUrl": "https://nkway.vercel.app"
-    }
+      "apiUrl": "https://nkway.vercel.app",
+      "eas": {
+        "projectId": "5868b810-82da-46b8-90d7-1a9037f488a9"
+      }
+    },
+    "owner": "app-nkway"
   }
 }
