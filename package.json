@@ -20,7 +20,8 @@
     "next": "16.4.2",
     "pg": "8.20.0",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "react-native": "0.88.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.1.17",
