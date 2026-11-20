@@ -28,7 +28,8 @@
         {
           "cameraPermission": "O NKway usa a câmera para ler o código de barras dos produtos."
         }
-      ]
+      ],
+      "expo-status-bar"
     ],
     "extra": {
       "apiUrl": "https://nkway.vercel.app",
