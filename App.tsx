@@ -10,19 +10,17 @@ import { diagnosticar } from "./src/diagnostico";
 import { Shell } from "./src/Shell";
 import { enfileirar, enviarPendentes, resumoFila, vendasNaoEnviadas, type FormaPagamento, type ItemVenda } from "./src/fila";
 import { apagarToken, lerUltimoEmail, salvarUltimoEmail } from "./src/token";
-
+// ▼ ADIÇÃO 1 de 2 — tela de cadastro/assinatura (novo arquivo em src/telas/)
+import AssinaturaFlutuante from "./src/telas/AssinaturaFlutuante";
 const cor = { fundo: "#F5F6F1", papel: "#FFFEFA", tinta: "#1D322A", suave: "#52675B", linha: "#DCE4D8", verde: "#294B38", claro: "#E6F2D3", erro: "#9A3B2E", alerta: "#8A5A12" };
 const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
-
 const BLOQUEIO_MS = 10 * 60 * 1000; // 10 min em segundo plano → pede login de novo
-
 export default function App() {
   const [estado, setEstado] = useState<"carregando" | "login" | "pronto">("carregando");
   const [token, setToken] = useState<string | null>(null);
   const [sessao, setSessao] = useState<Sessao | null>(null);
   const [aviso, setAviso] = useState("");
   const saiuEm = useRef<number | null>(null);
-
   // Encerrar NÃO apaga catálogo nem vendas pendentes; só o acesso.
   const encerrar = useCallback(async (motivo = "") => {
     await apagarToken();
@@ -31,10 +29,8 @@ export default function App() {
     setAviso(motivo);
     setEstado("login");
   }, []);
-
   // Login obrigatório a cada abertura: descarta qualquer acesso salvo antes.
   useEffect(() => { void apagarToken().finally(() => setEstado("login")); }, []);
-
   useEffect(() => {
     const sub = AppState.addEventListener("change", (st) => {
       if (st !== "active") { saiuEm.current = Date.now(); return; }
@@ -45,7 +41,6 @@ export default function App() {
     });
     return () => sub.remove();
   }, [estado, encerrar]);
-
   const aoEntrar = useCallback(async (t: string, email: string) => {
     const sessaoLida = await lerSessao(t, email); // sem conexão/erro: o Login mostra a mensagem
     await garantirEmpresa(sessaoLida.empresaId);
@@ -55,14 +50,12 @@ export default function App() {
     setAviso("");
     setEstado("pronto");
   }, []);
-
   async function sair() {
     if (!sessao) return encerrar();
     const n = await vendasNaoEnviadas(sessao.email);
     if (n > 0) return Alert.alert("Vendas não enviadas", `Há ${n} venda(s) aguardando internet. Conecte e aguarde o envio antes de sair.`);
     Alert.alert("Sair", "Deseja sair da conta?", [{ text: "Cancelar", style: "cancel" }, { text: "Sair", style: "destructive", onPress: () => void encerrar() }]);
   }
-
   return (
     <View style={s.tela}>
       <StatusBar style="dark" />
@@ -77,17 +70,18 @@ export default function App() {
           renderPdv={(voltar) => <Pdv token={token} sessao={sessao} aoExpirar={() => void encerrar("Sua sessão expirou. Entre novamente.")} aoSair={sair} aoVoltar={voltar} />}
         />
       )}
+      {/* ▼ ADIÇÃO 2 de 2 — botão "Assinatura" na borda direita, só com sessão ativa.
+          Abre a tela em modal, por cima do que já existe. Não altera o Shell. */}
+      {estado === "pronto" && <AssinaturaFlutuante />}
     </View>
   );
 }
-
 function Login({ aviso, aoEntrar }: { aviso: string; aoEntrar: (token: string, email: string) => Promise<void> }) {
   const [email, setEmail] = useState("");
   useEffect(() => { void lerUltimoEmail().then((e) => e && setEmail(e)); }, []);
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
-
   async function enviar() {
     setErro("");
     setEnviando(true);
@@ -101,7 +95,6 @@ function Login({ aviso, aoEntrar }: { aviso: string; aoEntrar: (token: string, e
       setSenha("");
     }
   }
-
   const bloqueado = enviando || !email || !senha;
   return (
     <KeyboardAvoidingView style={s.centro} behavior={Platform.OS === "ios" ? "padding" : undefined}>
@@ -117,9 +110,7 @@ function Login({ aviso, aoEntrar }: { aviso: string; aoEntrar: (token: string, e
     </KeyboardAvoidingView>
   );
 }
-
 type Linha = ItemVenda;
-
 function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; sessao: Sessao; aoExpirar: () => void; aoSair: () => void; aoVoltar: () => void }) {
   const usuario = sessao.email;
   const [texto, setTexto] = useState("");
@@ -137,14 +128,12 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
   const lido = useRef(0);
   const textoAtual = useRef(texto);
   textoAtual.current = texto;
-
   const atualizarFila = useCallback(async () => {
     const r = await resumoFila(usuario);
     setFila({ pendentes: r.pendentes, recusadas: r.recusadas.length });
     if (r.deOutros.length) setAviso(`${r.deOutros.reduce((n, o) => n + o.n, 0)} venda(s) de outro usuário aguardam ele entrar para enviar.`);
     if (r.recusadas[0]) setAviso(`Venda recusada pelo servidor: ${r.recusadas[0].erro ?? "verifique no NKway web"}`);
   }, [usuario]);
-
   // Uma rodada: envia fila → lê caixa → sincroniza catálogo. Tudo tolera falta de internet.
   const rodada = useCallback(async () => {
     setOcupado(true);
@@ -164,19 +153,15 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
       await atualizarFila();
     }
   }, [token, aoExpirar, atualizarFila]);
-
   useEffect(() => {
     void rodada();
     const a = AppState.addEventListener("change", (st) => st === "active" && void rodada());
     const t = setInterval(() => void enviarPendentes(token, usuario).then(atualizarFila), 60000);
     return () => { a.remove(); clearInterval(t); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
   useEffect(() => { void buscar(texto).then(setProdutos); }, [texto]);
-
   const qtd = carrinho.reduce((n, l) => n + l.quantidade, 0);
   const total = useMemo(() => carrinho.reduce((t, l) => t + (l.precoEstimado ?? 0) * l.quantidade, 0), [carrinho]);
-
   function adicionar(p: Produto) {
     setCarrinho((c) => {
       const i = c.findIndex((l) => l.produtoId === p.id);
@@ -184,11 +169,9 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
       return c.map((l, j) => (j === i ? { ...l, quantidade: l.quantidade + 1 } : l));
     });
   }
-
   function remover(id: string) {
     setCarrinho((c) => c.flatMap((l) => (l.produtoId !== id ? [l] : l.quantidade > 1 ? [{ ...l, quantidade: l.quantidade - 1 }] : [])));
   }
-
   async function finalizar(forma: FormaPagamento) {
     await enfileirar(carrinho, forma, usuario);
     setCarrinho([]);
@@ -200,7 +183,6 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
     setAviso(r.enviadas ? "Venda enviada ✓" : "Sem conexão. A venda será enviada automaticamente.");
     await atualizarFila();
   }
-
   async function operarCaixa(tipo: "abrir" | "fechar") {
     const n = lerValor(valor);
     if (n === null) return Alert.alert("Valor inválido", "Digite o valor em reais, por exemplo 100,00.");
@@ -218,14 +200,12 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
       setOcupado(false);
     }
   }
-
   async function abrirScanner() {
     setPainel(null);
     const p = permissao?.granted ? permissao : await pedirPermissao();
     if (!p.granted) return Alert.alert("Câmera", "Permita o uso da câmera para ler códigos de barras.");
     setPainel("scanner");
   }
-
   async function aoLer(codigo: string) {
     if (Date.now() - lido.current < 1500) return; // evita ler o mesmo código várias vezes
     lido.current = Date.now();
@@ -237,18 +217,15 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
       setAviso(`Código ${codigo} não encontrado no catálogo salvo.`);
     }
   }
-
   async function abrirDiagnostico() {
     setPainel("diag");
     setDiag("Consultando…");
     setDiag(await diagnosticar(token));
   }
-
   function sair() {
     setPainel(null);
     aoSair();
   }
-
   return (
     <View style={{ flex: 1 }}>
       <View style={s.topo}>
@@ -261,19 +238,16 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
         </View>
         <Pressable onPress={() => setPainel("menu")} hitSlop={12}><Text style={[s.link, { fontSize: 26 }]}>⋯</Text></Pressable>
       </View>
-
       {caixa && !caixa.aberto && (
         <Pressable onPress={() => { setValor(""); setPainel("abrir"); }}>
           <Text style={s.faixa}>Caixa fechado. Toque aqui para abrir o caixa.</Text>
         </Pressable>
       )}
-
       <View style={{ flexDirection: "row", gap: 8, marginHorizontal: 16, marginTop: 8, alignItems: "center" }}>
         <TextInput style={[s.campo, { flex: 1, marginTop: 0 }]} placeholder="Buscar produto ou código" value={texto} onChangeText={setTexto} />
         <Pressable style={s.camera} onPress={abrirScanner} accessibilityLabel="Ler código de barras"><Text style={{ fontSize: 24 }}>📷</Text></Pressable>
       </View>
       <Text style={s.aviso} numberOfLines={2}>{ocupado ? "Sincronizando…" : aviso}</Text>
-
       <FlatList
         data={produtos}
         keyExtractor={(p) => p.id}
@@ -296,7 +270,6 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
           );
         }}
       />
-
       {qtd > 0 && !cobrando && (
         <View style={s.barra}>
           <Pressable onPress={() => setCarrinho([])} hitSlop={8}><Text style={[s.link, { color: cor.erro }]}>Limpar</Text></Pressable>
@@ -305,7 +278,6 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
           </Pressable>
         </View>
       )}
-
       {cobrando && (
         <View style={s.painel}>
           <Text style={s.titulo}>{moeda.format(total)}</Text>
@@ -318,7 +290,6 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
           <Pressable onPress={() => setCobrando(false)} style={{ alignItems: "center", padding: 14 }}><Text style={s.link}>Voltar</Text></Pressable>
         </View>
       )}
-
       {painel === "menu" && (
         <View style={s.painel}>
           {caixa?.aberto
@@ -330,7 +301,6 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
           <Pressable onPress={() => setPainel(null)} style={{ alignItems: "center", padding: 14 }}><Text style={s.link}>Voltar</Text></Pressable>
         </View>
       )}
-
       {(painel === "abrir" || painel === "fechar") && (
         <View style={s.painel}>
           <Text style={s.titulo}>{painel === "abrir" ? "Abrir caixa" : "Fechar caixa"}</Text>
@@ -344,7 +314,6 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
           <Pressable onPress={() => setPainel(null)} style={{ alignItems: "center", padding: 14 }}><Text style={s.link}>Voltar</Text></Pressable>
         </View>
       )}
-
       {painel === "diag" && (
         <View style={[s.painel, { maxHeight: "80%" }]}>
           <Text style={s.titulo}>Diagnóstico</Text>
@@ -353,7 +322,6 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
           <Pressable onPress={() => setPainel(null)} style={{ alignItems: "center", padding: 14 }}><Text style={s.link}>Fechar</Text></Pressable>
         </View>
       )}
-
       {painel === "scanner" && (
         <View style={StyleSheet.absoluteFill}>
           <CameraView
@@ -373,7 +341,6 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
     </View>
   );
 }
-
 function Opcao({ texto, onPress, perigo }: { texto: string; onPress: () => void; perigo?: boolean }) {
   return (
     <Pressable style={s.opcao} onPress={onPress}>
@@ -381,7 +348,6 @@ function Opcao({ texto, onPress, perigo }: { texto: string; onPress: () => void;
     </Pressable>
   );
 }
-
 const s = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cor.fundo, paddingTop: 44 },
   centro: { flex: 1, justifyContent: "center", padding: 24 },
