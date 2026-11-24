@@ -10,7 +10,7 @@ import { diagnosticar } from "./src/diagnostico";
 import { Shell } from "./src/Shell";
 import { enfileirar, enviarPendentes, resumoFila, vendasNaoEnviadas, type FormaPagamento, type ItemVenda } from "./src/fila";
 import { apagarToken, lerUltimoEmail, salvarUltimoEmail } from "./src/token";
-// ▼ ADIÇÃO 1 de 2 — tela de cadastro/assinatura (novo arquivo em src/telas/)
+// ▼ ADIÇÃO 1 de 3 — tela de cadastro/assinatura (novo arquivo em src/telas/)
 import AssinaturaFlutuante from "./src/telas/AssinaturaFlutuante";
 const cor = { fundo: "#F5F6F1", papel: "#FFFEFA", tinta: "#1D322A", suave: "#52675B", linha: "#DCE4D8", verde: "#294B38", claro: "#E6F2D3", erro: "#9A3B2E", alerta: "#8A5A12" };
 const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
@@ -70,7 +70,7 @@ export default function App() {
           renderPdv={(voltar) => <Pdv token={token} sessao={sessao} aoExpirar={() => void encerrar("Sua sessão expirou. Entre novamente.")} aoSair={sair} aoVoltar={voltar} />}
         />
       )}
-      {/* ▼ ADIÇÃO 2 de 2 — botão "Assinatura" na borda direita, só com sessão ativa.
+      {/* ▼ ADIÇÃO 2 de 3 — botão "Assinatura" na borda direita, só com sessão ativa.
           Abre a tela em modal, por cima do que já existe. Não altera o Shell. */}
       {estado === "pronto" && <AssinaturaFlutuante />}
     </View>
@@ -107,6 +107,10 @@ function Login({ aviso, aoEntrar }: { aviso: string; aoEntrar: (token: string, e
       <Pressable style={[s.botao, bloqueado && { opacity: 0.5 }]} disabled={bloqueado} onPress={enviar}>
         {enviando ? <ActivityIndicator color="#fff" /> : <Text style={s.botaoTexto}>Entrar</Text>}
       </Pressable>
+      {/* ▼ ADIÇÃO 3 de 3 — PRIMEIRO ACESSO: cria a conta sem precisar estar logado.
+          Abre a mesma tela (cadastro + planos) em modal. Sem isso, quem não tem
+          conta não consegue chegar no cadastro. */}
+      <AssinaturaFlutuante modo="link" rotulo="Ainda não tem conta? Criar conta" />
     </KeyboardAvoidingView>
   );
 }
