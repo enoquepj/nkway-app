@@ -1,80 +1,63 @@
-CONTINUAR NKWAY — PRÓXIMO CHAT (ETAPA 5 · FINALIZAÇÃO DO APP ANDROID: APK E PLAY STORE)
+CONTINUAR NKWAY — PRÓXIMO CHAT (ETAPA 5 · APK DE TESTE, depois de alinhar o app ao contrato oficial) — 2026-12-02
 
 Cole este bloco inteiro como primeira mensagem do próximo chat.
 
 0. CONFERÊNCIA (somente leitura, nesta ordem)
    - GET https://nkway.vercel.app/api/health → {"ok":true}
-   - Só depois: GET https://nkway.vercel.app/api/versao → SHA de produção (último conferido: 37e37d0dd772e5ffac2da060231b8a834e20fe63).
+   - Só depois: GET https://nkway.vercel.app/api/versao → SHA de produção (último conferido: d68a89484f91ecec7b5f7a77be712bde63fe24f8).
    - Se o health falhar: NÃO mexer em conexão/banco; olhar Runtime Logs da Vercel.
 
 1. ONDE ESTAMOS
-   - Etapa 4 · Fase 1 (piloto PWA): publicada e aceita no celular (instala e abre pelo ícone).
-   - Etapa 4 · Fase 2 (app nativo): app React Native/Expo SDK 58 no repositório PRIVADO github.com/enoquepj/nkway-app.
-     Testado pela usuária no Expo Go (modo túnel ngrok) e APROVADO: "ficou ok".
-   - O repositório nkway-app NÃO é ligado à Vercel e NÃO deve ser (é app de celular, não site).
+   - Etapa 4 · Fase 1 (piloto PWA): publicada e aceita no celular.
+   - Etapa 4 · Fase 2 (app nativo): Expo SDK 58 no repositório PRIVADO github.com/enoquepj/nkway-app (publicado em 35fb5b7, 24/11). O repositório NÃO é ligado à Vercel e NÃO deve ser.
+   - O app foi escrito contra o contrato de um PROTÓTIPO local que está dentro do próprio repositório (src/app/**, src/db, src/lib). Em 2026-12-02 provou-se, contra o site oficial, que com os corpos antigos o app NÃO vendia ("A venda está sem itens válidos") nem fechava o caixa, mostrava "caixa fechado" mesmo aberto e o leitor de código de barras não achava produto.
+   - PACOTE "ALINHAMENTO AO CONTRATO OFICIAL" (downloads/nkway-app-alinhamento/ do site) — aplicado neste repositório pelo APLICAR_ALINHAMENTO_APP.cmd:
+     · src/contrato.ts (NOVO): monta os corpos e lê as respostas do site oficial; sem React Native, roda no Node.
+     · src/fila.ts: venda com tipo "sem_nota", itens {produtoId, qtd, preco} e pagamento {forma, valor}; cartão vai como "credito".
+     · src/caixa.ts: estado por `sessao`, abrir com `saldoInicial` em texto, fechar cego com `valoresInformados` por forma + justificativa.
+     · App.tsx: fechar caixa com uma contagem por forma de pagamento e justificativa; venda só entra na fila se todos os itens tiverem preço; "Criar conta" entra direto no app.
+     · src/catalogo.ts: lê `gtin` (código de barras) e `sku` do site.
+     · src/api.ts: cadastrarConta, lerAssinatura, contratarAssinatura.
+     · src/telas/AssinaturaScreen.tsx e AssinaturaFlutuante.tsx: criar conta (empresa, CNPJ, responsável, e-mail, senha, telefone, UF, município, porte/regime) e assinatura (plano do servidor, ciclo, Pix/boleto, fatura com Pix copia-e-cola e página de pagamento vindos do servidor) pelo contrato oficial (E7).
+     · docs/CONTRATO_API_MOBILE.md: o contrato oficial (substitui o do protótipo).
+     · tests/testar-contrato-oficial.mjs: 17 cenários; os 10 últimos rodam contra o site oficial local (cadastro → sessão → sync → assinatura → abrir caixa → venda → reenvio duplicado → fechamento cego → segundo fechamento recusado).
+   - Resultado da prova (2026-12-02, site oficial local = mesmo código de produção): 17/17. TypeScript do app: sem erros.
 
 2. ARQUITETURA (não reescrever)
-   Celular (app) → HTTPS → Vercel (nkway.vercel.app/api/mobile/*, repositório oficial NKway) → Supabase (via DATABASE_URL, só no servidor).
+   Celular (app) → HTTPS → Vercel (nkway.vercel.app/api/mobile/*, repositório oficial nkway) → Supabase (via DATABASE_URL, só no servidor).
    - O app só conhece a URL pública (app.json → extra.apiUrl). Nunca banco, chave Supabase, A1, CSC ou segredo.
-   - Token bearer HMAC de 12h no Keystore (expo-secure-store). Regras (caixa, esperados, troco, estoque,
-     numeração fiscal, permissões, bloqueio, duplicidade por idFila) SEMPRE no servidor.
+   - Token bearer HMAC de 12h no Keystore (expo-secure-store). Regras SEMPRE no servidor.
+   - Site e app NÃO compartilham diretórios: o app tem App.tsx na raiz e telas em src/telas; o site é Next.js com src/app. Não mover arquivos para "igualar".
+   - O protótipo Next dentro do app (src/app/**, src/db, src/lib, next.config.ts, drizzle.config.json) é só desenvolvimento local. Decidir depois, em tarefa separada, se sai do repositório (tem um gerador de Pix FALSO que nunca deve ser usado pelo app).
 
-3. ROTAS MOBILE CONFIRMADAS EM PRODUÇÃO
-   POST entrar {email, senha} · GET sessao · GET sync (delta ?cursor=, full a cada 24h) · POST vendas (fila idFila)
-   GET caixa/estado · POST caixa/abrir · POST caixa/fechar (cego: só valor contado).
-   Páginas web abertas no app (WebView anônimo): /produtos /clientes /pdv /caixa /estoque /financeiro /relatorios /config /usuarios.
-   Não existem no web: agenda, loja, compras.
+3. ROTAS MOBILE CONFIRMADAS NO SITE OFICIAL (docs/CONTRATO_API_MOBILE.md)
+   POST entrar · GET sessao · GET sync (delta ?cursor=; completo a cada 24h) · POST vendas (sem_nota, idFila) ·
+   GET caixa/estado · POST caixa/abrir · POST caixa/fechar (cego, por forma) · POST cadastro (criar conta) · GET/POST assinatura.
+   NÃO existe no site: /api/mobile/resumo (totais da Home ficam ocultos), agenda, loja, compras.
 
-4. O QUE O APP JÁ TEM
-   - Login obrigatório a cada abertura + bloqueio após 10 min em segundo plano; último e-mail lembrado.
-   - Tela principal estilo painel (barra: logo · ☰ · empresa/sair), abas Vendas/Financeiro/Estoque, botão verde "Nova Venda".
-   - Menu lateral com grupos expansíveis, filtrado por permissão da sessão (sem lista = mostra tudo; servidor bloqueia igual).
-   - PDV celular: tocar no produto adiciona, segurar remove; 📷 leitor de código de barras (expo-camera);
-     Cobrar → Dinheiro/Cartão/Pix; fila SQLite offline com idFila UUID; venda pertence a quem vendeu.
-   - Caixa: abrir (fundo de troco) e fechar cego pelo app; suprimento/sangria seguem no web.
-   - Diagnóstico (PDV → ⋯ → Diagnóstico): mostra só NOMES de campos das respostas, sem valores.
+4. PRÓXIMA TAREFA — ETAPA 5 · APK DE TESTE (uma por vez)
+   5.1 Aceite no Expo Go do app alinhado (celular e computador na mesma rede): criar conta pelo app (201) → entra direto → sincroniza (catálogo vazio até cadastrar produtos no site) → vender com caixa aberto → fechar caixa contando as formas → "Assinatura" mostra plano e fatura.
+   5.2 Identidade do app: nome "NKway", ícone e ícone adaptável, splash, versão em app.json; pacote br.com.nkway.app (definitivo: não muda depois da Play Store).
+   5.3 Conta Expo gratuita (expo.dev) → prompt de comando na pasta do nkway-app: npx eas-cli login · npx eas-cli init (grava projectId no app.json).
+   5.4 APK DE TESTE: npx eas-cli build -p android --profile preview → link de download do APK; instalar nos celulares da equipe e repetir o aceite 5.1.
+   5.5 PLAY STORE: conta Google Play Console (taxa única ~US$ 25); npx eas-cli build -p android --profile production (.aab assinado pela Expo/Google; NUNCA versionar keystore ou senha); ficha, política de privacidade (câmera para código de barras e internet), "Segurança dos dados", classificação; teste interno → teste fechado → produção.
+   5.6 Atualizações: nova versão = novo build + envio à Play Store.
 
-5. PENDÊNCIAS CONHECIDAS (resolver no começo da Etapa 5)
-   a) Conferir nomes de campos de entrar/sessao/sync/vendas/caixa com APP_ANDROID_ETAPA4.md §3
-      (leitura tolerante hoje; corpo da venda em src/fila.ts → montarCorpo).
-   b) Totais da loja na Home (vendas hoje/mês, ticket médio) precisam de rota nova no servidor oficial
-      (ex.: GET /api/mobile/resumo) — mexer só no repositório oficial, com validação completa.
-   c) Refinar o PDV para celular (pedido da usuária): menos botões, fluxo mais rápido.
+5. PENDÊNCIAS CONHECIDAS (depois do APK)
+   a) Totais da Home precisam de rota nova no SITE oficial (ex.: GET /api/mobile/resumo) — mexer só no repositório nkway, com validação completa; até lá ficam ocultos.
+   b) PDV no celular: menos botões, fluxo mais rápido (pedido da usuária).
+   c) Cartão: o app manda "credito"; avaliar perguntar crédito/débito na hora de cobrar.
+   d) Dinheiro recebido/troco: o app ainda não pede o valor recebido (o site calcula o troco a partir dele).
+   e) Produtos da conta criada pelo app: nascem vazios; cadastrar no site com o mesmo login (ou avaliar catálogo inicial pelo app, tarefa do site).
+   f) Repositório nkway-app: voltar a PRIVADO depois que a IA terminar de ler.
 
-6. PRÓXIMA TAREFA — FINALIZAÇÃO (uma por vez)
-   6.1 Identidade do app: nome "NKway", ícone e ícone adaptável Android, splash, versão (app.json),
-       pacote br.com.nkway.app (definitivo: não muda depois de publicar na Play Store).
-   6.2 Conta Expo gratuita (expo.dev) → no Prompt de Comando, na pasta do nkway-app:
-       npx eas-cli login  ·  npx eas-cli init  (vincula o projeto; grava projectId no app.json)
-   6.3 APK DE TESTE (eas.json já tem o perfil "preview"):
-       npx eas-cli build -p android --profile preview
-       → a Expo gera na nuvem e devolve um LINK de download do APK para instalar nos celulares da equipe
-         (permitir "instalar apps desconhecidos"). Testar login por usuário, menu por permissão, venda online/offline,
-         caixa, leitor de código de barras.
-   6.4 PLAY STORE:
-       - Conta Google Play Console (taxa única ~US$ 25), dados do desenvolvedor.
-       - npx eas-cli build -p android --profile production  → arquivo .aab assinado (chave gerenciada pela Expo/Google;
-         NUNCA versionar keystore ou senha no repositório).
-       - Criar o app no Play Console: ficha (descrição, prints, ícone 512, banner 1024x500), política de privacidade
-         (URL pública; o app usa câmera para código de barras e internet), formulário "Segurança dos dados",
-         classificação de conteúdo, público-alvo.
-       - Publicar primeiro em TESTE INTERNO → depois teste fechado (Google pode exigir testadores por alguns dias
-         em contas pessoais novas) → produção.
-       - Opcional: npx eas-cli submit -p android --profile production (envia o .aab para a trilha interna).
-   6.5 Atualizações futuras: nova versão = novo build + envio à Play Store (atualiza sozinho nos celulares).
-   Observação: assetlinks.json/impressão digital SHA-256 só seria necessário para TWA; o app nativo NÃO precisa.
+6. PROIBIÇÕES (mantidas)
+   Novo Supabase/Neon · redefinir senha · recriar tabelas · rodar supabase/schema.sql · drizzle-kit push --force sem --tablesFilter="nk_*" · @supabase/supabase-js · mexer em DATABASE_URL sem falha comprovada · expor URL de banco/senha/.env/token/valores · app conectar direto no banco · A1/CSC/segredo/keystore no celular ou no repositório do app · ligar nkway-app à Vercel · editar package.json do site à mão · usar o protótipo local como contrato do app.
 
-7. PROIBIÇÕES (mantidas)
-   Novo Supabase/Neon · redefinir senha · recriar tabelas · rodar supabase/schema.sql · drizzle-kit push --force sem
-   --tablesFilter="nk_*" · @supabase/supabase-js · mexer em DATABASE_URL sem falha comprovada · expor URL de banco/senha/
-   .env/token/valores · app conectar direto no banco · A1/CSC/segredo/keystore no celular ou no repositório do app ·
-   ligar nkway-app à Vercel · editar package.json do projeto web à mão.
-
-8. PREFERÊNCIAS DA USUÁRIA
-   Português simples · um caminho por vez · "prompt de comando" (cmd; o PowerShell bloqueia npm — usar cmd ou npm.cmd) ·
-   GitHub Desktop: marcar → Commit to main → Push origin (sem comandos Git) · não pedir confirmação · não expor segredos.
+7. PREFERÊNCIAS DA USUÁRIA
+   Português simples · um caminho por vez · "prompt de comando" (cmd) · GitHub Desktop: marcar → Commit to main → Push origin (sem comandos Git) · não pedir confirmação · não expor segredos.
    Testes do app: cmd na pasta → npm install → npx expo start --tunnel ngrok → Expo Go.
+   Prova do contrato (com o site local no ar e DATABASE_URL local): node --experimental-strip-types tests/testar-contrato-oficial.mjs
 
-9. AO FINAL DA ETAPA 5
-   Atualizar README.md e este CONTINUAR_APP.txt no nkway-app · listar arquivos alterados · 3 cliques do GitHub Desktop ·
-   se mexer no repositório oficial: validação completa (typegen, tsc, build, smoke, ações) e conferir health → /api/versao.
+8. AO FINAL DA ETAPA 5
+   Atualizar README.md e este CONTINUAR_APP.txt · listar arquivos alterados · 3 cliques do GitHub Desktop · se mexer no repositório do site: validação completa (typegen, tsc, build, build_and_start, smoke, ações) e conferir health → /api/versao.

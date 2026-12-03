@@ -1,16 +1,16 @@
 /**
- * NKway · Acesso à tela de cadastro/assinatura
+ * NKway · Acesso à tela de criar conta / assinatura (contrato oficial do site — E7 do app)
  *
  * Dois modos, o mesmo componente e o mesmo Modal:
  *
  *  1) modo="flutuante"  (padrão) → botão na borda direita, para quem JÁ entrou.
- *     No App.tsx:  {estado === "pronto" && <AssinaturaFlutuante />}
+ *     No App.tsx:  {estado === "pronto" && token && <AssinaturaFlutuante token={token} aoExpirar={...} />}
  *
- *  2) modo="link"       → link de texto, para a tela de LOGIN.
- *     É o que permite o primeiro acesso: quem não tem conta cria ali mesmo.
+ *  2) modo="link"       → link de texto, para a tela de LOGIN (primeiro acesso).
  *     No App.tsx (dentro do Login):
- *       <AssinaturaFlutuante modo="link" rotulo="Ainda não tem conta? Criar conta" />
+ *       <AssinaturaFlutuante modo="link" rotulo="Ainda não tem conta? Criar conta" aoEntrar={aoEntrar} />
  *
+ * Depois de criar a conta, a tela chama `aoEntrar(token, email)` e o app entra direto.
  * Não usa nenhum módulo além de react-native. A tela fica em AssinaturaScreen.tsx.
  */
 
@@ -23,10 +23,21 @@ export default function AssinaturaFlutuante({
   mostrar = true,
   modo = "flutuante",
   rotulo = "Assinatura",
+  token = null,
+  email = "",
+  aoEntrar,
+  aoExpirar,
 }: {
   mostrar?: boolean;
   modo?: "flutuante" | "link";
   rotulo?: string;
+  /** Token de quem entrou (null na tela de login). */
+  token?: string | null;
+  email?: string;
+  /** Depois de criar a conta: entra no app com o token devolvido. */
+  aoEntrar?: (token: string, email: string) => Promise<void>;
+  /** Sessão expirou (401): volta ao login. */
+  aoExpirar?: () => void;
 }) {
   const [aberto, setAberto] = useState(false);
 
@@ -48,7 +59,7 @@ export default function AssinaturaFlutuante({
             onPress={() => setAberto(true)}
             style={s.botao}
             accessibilityRole="button"
-            accessibilityLabel="Abrir cadastro e assinatura"
+            accessibilityLabel="Abrir criar conta e assinatura"
           >
             <Text style={s.botaoTexto}>{rotulo}</Text>
           </Pressable>
@@ -62,12 +73,12 @@ export default function AssinaturaFlutuante({
         transparent={false}
       >
         <View style={s.topo}>
-          <Text style={s.topoTexto}>Cadastro e assinatura</Text>
+          <Text style={s.topoTexto}>Conta e assinatura</Text>
           <Pressable onPress={() => setAberto(false)} style={s.fechar} accessibilityRole="button">
             <Text style={s.fecharTexto}>Fechar</Text>
           </Pressable>
         </View>
-        <AssinaturaScreen />
+        <AssinaturaScreen token={token} email={email} aoEntrar={aoEntrar} aoExpirar={aoExpirar} aoFechar={() => setAberto(false)} />
       </Modal>
     </>
   );

@@ -53,6 +53,21 @@ export async function entrar(email: string, senha: string): Promise<string> {
   return token;
 }
 
+/** POST /api/mobile/cadastro (público) — criar conta pelo app. 201 devolve o mesmo formato do entrar + acesso. */
+export async function cadastrarConta(corpo: Record<string, string>): Promise<Record<string, unknown>> {
+  return chamar<Record<string, unknown>>("/api/mobile/cadastro", { metodo: "POST", corpo });
+}
+
+/** GET /api/mobile/assinatura — plano vigente, situação de acesso, assinatura, fatura e propostas. */
+export async function lerAssinatura(token: string): Promise<Record<string, unknown>> {
+  return chamar<Record<string, unknown>>("/api/mobile/assinatura", { token });
+}
+
+/** POST /api/mobile/assinatura — contratar (só administrador; o servidor decide preço e cobrança). */
+export async function contratarAssinatura(token: string, corpo: Record<string, string>): Promise<Record<string, unknown>> {
+  return chamar<Record<string, unknown>>("/api/mobile/assinatura", { metodo: "POST", token, corpo });
+}
+
 export type Sessao = { usuario: string; email: string; empresa: string; empresaId: string; permissoes: string[] | null; bruto: Record<string, unknown> };
 
 function listaPermissoes(...fontes: unknown[]): string[] | null {

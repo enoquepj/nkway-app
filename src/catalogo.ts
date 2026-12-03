@@ -33,7 +33,8 @@ function normalizar(item: Record<string, unknown>): Produto | null {
     id: String(id),
     nome: String(item.nome ?? item.descricao ?? "Sem nome"),
     preco: Number.isFinite(preco) ? preco : null,
-    codigo: String(item.codigoBarras ?? item.ean ?? item.codigo ?? ""),
+    // Contrato oficial: `gtin` é o código de barras e `sku` o código interno (o leitor busca por aqui).
+    codigo: String(item.gtin ?? item.codigoBarras ?? item.ean ?? item.sku ?? item.codigo ?? ""),
   };
 }
 

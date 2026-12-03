@@ -1,6 +1,7 @@
 import * as Crypto from "expo-crypto";
 import { abrir } from "./catalogo";
 import { chamar, ErroApi } from "./api";
+import { corpoVenda } from "./contrato";
 
 /**
  * Fila de vendas offline. Cada venda recebe um idFila (UUID) criado UMA vez no aparelho.
@@ -11,14 +12,13 @@ export type ItemVenda = { produtoId: string; nome: string; quantidade: number; p
 export type FormaPagamento = "dinheiro" | "cartao" | "pix";
 export type VendaFila = { idFila: string; estado: "pendente" | "enviada" | "erro"; erro: string | null; criadaEm: number };
 
-// Único ponto que monta o corpo enviado. Conferir os nomes com APP_ANDROID_ETAPA4.md §3.
-function montarCorpo(idFila: string, itens: ItemVenda[], forma: FormaPagamento, criadaEm: number) {
-  return {
-    idFila,
-    criadaEm: new Date(criadaEm).toISOString(),
-    itens: itens.map((i) => ({ produtoId: i.produtoId, quantidade: i.quantidade })),
-    pagamentos: [{ forma }],
-  };
+// Único ponto que monta o corpo enviado, no contrato OFICIAL do site (docs/CONTRATO_API_MOBILE.md):
+// tipo "sem_nota", itens com qtd/preco e pagamento com valor. Lança erro com mensagem se o carrinho
+// não puder ser vendido (item sem preço, por exemplo); quem grava é o enfileirar.
+function montarCorpo(idFila: string, itens: ItemVenda[], forma: FormaPagamento) {
+  const r = corpoVenda(idFila, itens, forma);
+  if (!r.ok) throw new Error(r.erro);
+  return r.corpo;
 }
 
 async function tabela() {
@@ -37,7 +37,7 @@ export async function enfileirar(itens: ItemVenda[], forma: FormaPagamento, usua
   const criadaEm = Date.now();
   await db.runAsync(
     "INSERT INTO fila_vendas (idFila, corpo, criadaEm, usuario) VALUES (?, ?, ?, ?)",
-    idFila, JSON.stringify(montarCorpo(idFila, itens, forma, criadaEm)), criadaEm, usuario,
+    idFila, JSON.stringify(montarCorpo(idFila, itens, forma)), criadaEm, usuario,
   );
   return idFila;
 }

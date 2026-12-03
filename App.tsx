@@ -72,7 +72,9 @@ export default function App() {
       )}
       {/* ▼ ADIÇÃO 2 de 3 — botão "Assinatura" na borda direita, só com sessão ativa.
           Abre a tela em modal, por cima do que já existe. Não altera o Shell. */}
-      {estado === "pronto" && <AssinaturaFlutuante />}
+      {estado === "pronto" && token && (
+        <AssinaturaFlutuante token={token} email={sessao?.email ?? ""} aoExpirar={() => void encerrar("Sua sessão expirou. Entre novamente.")} />
+      )}
     </View>
   );
 }
@@ -110,7 +112,7 @@ function Login({ aviso, aoEntrar }: { aviso: string; aoEntrar: (token: string, e
       {/* ▼ ADIÇÃO 3 de 3 — PRIMEIRO ACESSO: cria a conta sem precisar estar logado.
           Abre a mesma tela (cadastro + planos) em modal. Sem isso, quem não tem
           conta não consegue chegar no cadastro. */}
-      <AssinaturaFlutuante modo="link" rotulo="Ainda não tem conta? Criar conta" />
+      <AssinaturaFlutuante modo="link" rotulo="Ainda não tem conta? Criar conta" aoEntrar={aoEntrar} />
     </KeyboardAvoidingView>
   );
 }
@@ -127,6 +129,9 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
   const [ocupado, setOcupado] = useState(false);
   const [painel, setPainel] = useState<null | "menu" | "abrir" | "fechar" | "diag" | "scanner">(null);
   const [valor, setValor] = useState("");
+  // Fechamento cego pelo contrato do site: uma contagem por forma de pagamento (texto) + justificativa opcional.
+  const [contagem, setContagem] = useState<Record<string, string>>({});
+  const [justificativa, setJustificativa] = useState("");
   const [diag, setDiag] = useState("");
   const [permissao, pedirPermissao] = useCameraPermissions();
   const lido = useRef(0);
@@ -177,7 +182,12 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
     setCarrinho((c) => c.flatMap((l) => (l.produtoId !== id ? [l] : l.quantidade > 1 ? [{ ...l, quantidade: l.quantidade - 1 }] : [])));
   }
   async function finalizar(forma: FormaPagamento) {
-    await enfileirar(carrinho, forma, usuario);
+    try {
+      await enfileirar(carrinho, forma, usuario);
+    } catch (e) {
+      setCobrando(false);
+      return Alert.alert("Venda não registrada", e instanceof Error ? e.message : "Confira o carrinho e tente de novo.");
+    }
     setCarrinho([]);
     setCobrando(false);
     setAviso("Venda salva. Enviando…");
@@ -188,14 +198,28 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
     await atualizarFila();
   }
   async function operarCaixa(tipo: "abrir" | "fechar") {
-    const n = lerValor(valor);
-    if (n === null) return Alert.alert("Valor inválido", "Digite o valor em reais, por exemplo 100,00.");
+    let contagemEnviar: Record<string, string> = {};
+    if (tipo === "abrir") {
+      const n = lerValor(valor);
+      if (n === null) return Alert.alert("Valor inválido", "Digite o valor em reais, por exemplo 100,00.");
+    } else {
+      contagemEnviar = Object.fromEntries(Object.entries(contagem).filter(([, v]) => v.trim() !== ""));
+      if (contagemEnviar.dinheiro === undefined) return Alert.alert("Contagem do dinheiro", "Informe quanto dinheiro há na gaveta. Se não houver, digite 0,00.");
+    }
     setOcupado(true);
     try {
-      const msg = tipo === "abrir" ? await abrirCaixa(token, n) : await fecharCaixa(token, n);
-      setPainel(null);
-      setValor("");
-      Alert.alert(tipo === "abrir" ? "Abertura" : "Fechamento", msg);
+      if (tipo === "abrir") {
+        const msg = await abrirCaixa(token, lerValor(valor) as number);
+        setPainel(null);
+        setValor("");
+        Alert.alert("Abertura", msg);
+      } else {
+        const r = await fecharCaixa(token, contagemEnviar, justificativa.trim());
+        setPainel(null);
+        setContagem({});
+        setJustificativa("");
+        Alert.alert("Fechamento", r.mensagem);
+      }
       setCaixa(await lerEstadoCaixa(token));
     } catch (e) {
       if (e instanceof ErroApi && e.status === 401) return aoExpirar();
@@ -309,9 +333,35 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
         <View style={s.painel}>
           <Text style={s.titulo}>{painel === "abrir" ? "Abrir caixa" : "Fechar caixa"}</Text>
           <Text style={s.sub}>
-            {painel === "abrir" ? "Informe o fundo de troco que está na gaveta." : "Conte o dinheiro da gaveta e informe o total. O valor esperado não é mostrado (fechamento cego)."}
+            {painel === "abrir" ? "Informe o fundo de troco que está na gaveta." : "Conte o dinheiro da gaveta. Para Pix e cartão, some os comprovantes do dia. O valor esperado não é mostrado (fechamento cego)."}
           </Text>
-          <TextInput style={[s.campo, { fontSize: 24 }]} placeholder="0,00" keyboardType="decimal-pad" value={valor} onChangeText={setValor} autoFocus />
+          {painel === "abrir" ? (
+            <TextInput style={[s.campo, { fontSize: 24 }]} placeholder="0,00" keyboardType="decimal-pad" value={valor} onChangeText={setValor} autoFocus />
+          ) : (
+            <>
+              <ScrollView style={{ maxHeight: 280 }} keyboardShouldPersistTaps="handled">
+                {(caixa?.formas?.length ? caixa.formas : [{ id: "dinheiro", rotulo: "Dinheiro" }]).map((f) => (
+                  <View key={f.id} style={{ flexDirection: "row", alignItems: "center", marginBottom: 8 }}>
+                    <Text style={[s.sub, { width: 110 }]}>{f.rotulo || f.id}</Text>
+                    <TextInput
+                      style={[s.campo, { flex: 1, marginTop: 0 }]}
+                      placeholder="0,00"
+                      keyboardType="decimal-pad"
+                      value={contagem[f.id] ?? ""}
+                      onChangeText={(v) => setContagem((c) => ({ ...c, [f.id]: v }))}
+                      autoFocus={f.id === "dinheiro"}
+                    />
+                  </View>
+                ))}
+              </ScrollView>
+              <TextInput
+                style={[s.campo, { marginTop: 4 }]}
+                placeholder="Justificativa, só se houver diferença (mínimo 10 letras)"
+                value={justificativa}
+                onChangeText={setJustificativa}
+              />
+            </>
+          )}
           <Pressable style={[s.botao, ocupado && { opacity: 0.5 }]} disabled={ocupado} onPress={() => operarCaixa(painel)}>
             {ocupado ? <ActivityIndicator color="#fff" /> : <Text style={s.botaoTexto}>{painel === "abrir" ? "Abrir caixa" : "Fechar caixa"}</Text>}
           </Pressable>
