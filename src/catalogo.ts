@@ -115,3 +115,13 @@ export async function garantirEmpresa(empresaId: string) {
   if (atual && atual !== empresaId) await limparCache();
   await db.runAsync("INSERT OR REPLACE INTO meta VALUES ('empresa', ?)", empresaId);
 }
+
+/** Preferências deste aparelho (ex.: fundo de troco padrão). Somem quando a empresa muda (limparCache). */
+export async function lerPreferencia(chave: string): Promise<string | null> {
+  return meta(await abrir(), `pref.${chave}`);
+}
+
+export async function gravarPreferencia(chave: string, valor: string): Promise<void> {
+  const db = await abrir();
+  await db.runAsync("INSERT OR REPLACE INTO meta VALUES (?, ?)", `pref.${chave}`, valor);
+}

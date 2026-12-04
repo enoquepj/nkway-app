@@ -6,7 +6,7 @@ import { WebView as WebViewBase } from "react-native-webview";
 type ControleWeb = { goBack: () => void };
 type PropsWeb = {
   ref?: Ref<ControleWeb>;
-  source: { uri: string };
+  source: { uri: string } | { html: string; baseUrl?: string };
   incognito?: boolean;
   domStorageEnabled?: boolean;
   startInLoadingState?: boolean;
@@ -132,7 +132,7 @@ export function Shell({ token, sessao, aoSair, aoExpirar, renderPdv }: Props) {
         </Pressable>
       </View>
 
-      {destino.tipo === "home" && <Inicio token={token} usuario={sessao.email} pode={pode} aoExpirar={aoExpirar} irPara={irPara} />}
+      {destino.tipo === "home" && <Inicio token={token} usuario={sessao.email} sessao={sessao} pode={pode} aoExpirar={aoExpirar} irPara={irPara} />}
 
       {destino.tipo === "web" && (
         <View style={{ flex: 1 }}>
@@ -142,8 +142,13 @@ export function Shell({ token, sessao, aoSair, aoExpirar, renderPdv }: Props) {
           </View>
           <WebView
             ref={webRef}
-            source={{ uri: `${API_URL}${destino.caminho}` }}
-            // Modo anônimo: o login web NÃO fica salvo, para o próximo funcionário não herdar o acesso.
+            source={{
+              // Entra no site com a sessão do app: o formulário manda o token no CORPO (nunca na URL),
+              // o site valida, cria o cookie de sessão e redireciona para a página. Sem digitar login de novo.
+              html: `<!doctype html><html><body onload="document.forms[0].submit()"><form method="POST" action="${API_URL}/api/mobile/entrar-web"><input type="hidden" name="token" value="${token}"><input type="hidden" name="para" value="${destino.caminho}"></form></body></html>`,
+              baseUrl: API_URL,
+            }}
+            // Modo anônimo continua ligado: ao sair do app, nenhum login web fica salvo no aparelho.
             incognito
             key={token}
             domStorageEnabled
@@ -174,7 +179,7 @@ export function Shell({ token, sessao, aoSair, aoExpirar, renderPdv }: Props) {
               ))}
             </View>
           ))}
-          <Text style={s.menuNota}>Itens marcados "web" abrem a página do NKway. Por segurança, essas páginas pedem o login a cada abertura.</Text>
+          <Text style={s.menuNota}>As páginas do NKway abrem já com a sua sessão do app (sem digitar login de novo). Ao sair do app, nada fica salvo no aparelho.</Text>
         </ScrollView>
       )}
     </View>
@@ -183,7 +188,7 @@ export function Shell({ token, sessao, aoSair, aoExpirar, renderPdv }: Props) {
 
 type Aba = "vendas" | "financeiro" | "estoque";
 
-function Inicio({ token, usuario, pode, aoExpirar, irPara }: { token: string; usuario: string; pode: (d: Destino) => boolean; aoExpirar: () => void; irPara: (d: Destino) => void }) {
+function Inicio({ token, usuario, sessao, pode, aoExpirar, irPara }: { token: string; usuario: string; sessao: Sessao; pode: (d: Destino) => boolean; aoExpirar: () => void; irPara: (d: Destino) => void }) {
   const [aba, setAba] = useState<Aba>("vendas");
   const [caixa, setCaixa] = useState<EstadoCaixa | null>(null);
   const [hoje, setHoje] = useState(0);
@@ -201,6 +206,15 @@ function Inicio({ token, usuario, pode, aoExpirar, irPara }: { token: string; us
 
   return (
     <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: 40 }}>
+      {sessao.acesso && sessao.acesso.nivel !== "ativo" && (
+        <View style={[s.cartao, { borderLeftWidth: 4, borderLeftColor: sessao.bloqueada || sessao.somenteLeitura ? "#B3261E" : "#D9A21B" }]}>
+          <Text style={{ color: sessao.bloqueada || sessao.somenteLeitura ? "#B3261E" : "#8A5A12", fontWeight: "700", fontSize: 13 }}>
+            {sessao.bloqueada ? "Acesso bloqueado" : sessao.somenteLeitura ? "Somente leitura" : "Situação do acesso"}
+          </Text>
+          <Text style={s.nota}>{sessao.acesso.mensagem}</Text>
+          <Text style={s.nota}>Para regularizar, toque no botão “Assinatura”.</Text>
+        </View>
+      )}
       <View style={s.cartao}>
         <View style={s.abas}>
           {(["vendas", "financeiro", "estoque"] as const).map((a) => (

@@ -70,13 +70,15 @@ export type CorpoVenda = {
 /**
  * Corpo de POST /api/mobile/vendas no formato do site: itens com `qtd` e `preco`, pagamento com
  * `valor`, tipo `sem_nota` (venda do PDV sem nota). O preço vai do catálogo salvo como estimativa;
- * o servidor recalcula e valida tudo.
+ * o servidor recalcula e valida tudo. Com dinheiro, se a pessoa informar o valor recebido, ele vai
+ * no pagamento e o troco (recebido − total) é calculado pelo servidor; aqui só estimamos para mostrar.
  */
 export function corpoVenda(
   idFila: string,
   itens: ItemCarrinho[],
   forma: FormaPagamento,
-): { ok: true; corpo: CorpoVenda; total: number } | { ok: false; erro: string } {
+  recebido?: number | null,
+): { ok: true; corpo: CorpoVenda; total: number; troco: number } | { ok: false; erro: string } {
   if (!idFila) return { ok: false, erro: "Venda sem identificador. Tente de novo." };
   if (!itens.length) return { ok: false, erro: "Carrinho vazio." };
   const linhas: CorpoVenda["itens"] = [];
@@ -92,10 +94,23 @@ export function corpoVenda(
     total = duasCasas(total + qtd * preco);
   }
   if (total <= 0) return { ok: false, erro: "O total está zerado. Confira os preços dos itens." };
-  return { ok: true, total, corpo: { idFila, tipo: "sem_nota", itens: linhas, pagamentos: [{ forma: FORMA_SITE[forma], valor: total }] } };
+  let valor = total;
+  if (forma === "dinheiro" && typeof recebido === "number" && Number.isFinite(recebido)) {
+    if (recebido < total) return { ok: false, erro: "O valor recebido é menor que o total da venda." };
+    valor = duasCasas(recebido);
+  }
+  return {
+    ok: true,
+    total,
+    troco: duasCasas(valor - total),
+    corpo: { idFila, tipo: "sem_nota", itens: linhas, pagamentos: [{ forma: FORMA_SITE[forma], valor }] },
+  };
 }
 
 /* ------------------------------------------------------------------ caixa */
+
+/** Fundo de troco usado ao abrir o caixa automaticamente no login (o usuário pode trocar em ⋯ → Abrir caixa). */
+export const FUNDO_TROCO_PADRAO = 100;
 
 export type FormaCaixa = { id: string; rotulo: string };
 export type EstadoCaixaOficial = {

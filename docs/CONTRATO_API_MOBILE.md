@@ -37,6 +37,11 @@ ausente = `false`.
 - 400 `{ ok:false, erro, campo }` (entrada inválida; e-mail ou CNPJ já cadastrados).
 - A conta nasce no plano `app`, em teste de 14 dias, **sem produtos**: cadastre-os no site com o mesmo login.
 
+### `POST /api/mobile/entrar-web` — ponte de sessão para as páginas do site abertas no app
+- O app abre as páginas do ERP (Produtos, Clientes, Caixa…) numa WebView em **modo anônimo** e, antes, envia um formulário com o token no **corpo** (nunca na URL): `{ token, para: "/produtos" }`.
+- **303** para a página pedida, já com o cookie httpOnly do login do site (mesmo cookie do navegador) — sem digitar login de novo. **401** token ausente/inválido · **400** página fora da lista (`/`, `/produtos`, `/clientes`, `/pdv`, `/caixa`, `/estoque`, `/financeiro`, `/relatorios`, `/config`, `/usuarios`) · **405** em GET.
+- Ao sair do app, nada fica: a WebView é anônima e o token é apagado do aparelho.
+
 ## Rotas autenticadas (Bearer)
 
 ### `GET /api/mobile/sessao`
@@ -50,6 +55,7 @@ ausente = `false`.
 ### `POST /api/mobile/vendas` (permissão `pdv.vender` ou `dav.criar`)
 - req `{ idFila, tipo: "sem_nota" | "dav" | "fiscal", itens: [{ produtoId, qtd, preco }], pagamentos: [{ forma, valor }], clienteId?, desconto?, frete? }`
   — o app do PDV manda `tipo: "sem_nota"`; `forma`: `dinheiro` · `pix` · `credito` · `debito` (o app manda cartão como `credito`) · `boleto` · `prazo`.
+  — **Troco:** em dinheiro, `valor` é o que o cliente **entregou** (tem de ser ≥ total); o servidor calcula e devolve o `troco`. Com `valor` igual ao total, não há troco.
 - 200 `{ ok, duplicada?: true, venda: { id, numero, total, ... }, aviso? }` — mesmo `idFila` de novo devolve a venda existente com `duplicada: true` (nada é duplicado).
 - 400 `{ ok:false, erro }` — "A venda está sem itens válidos", "Caixa fechado: abra o seu caixa antes de finalizar vendas", estoque insuficiente etc.
 - Exige caixa aberto para o operador.

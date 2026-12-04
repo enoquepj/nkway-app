@@ -22,6 +22,13 @@ Cole este bloco inteiro como primeira mensagem do próximo chat.
      · docs/CONTRATO_API_MOBILE.md: o contrato oficial (substitui o do protótipo).
      · tests/testar-contrato-oficial.mjs: 17 cenários; os 10 últimos rodam contra o site oficial local (cadastro → sessão → sync → assinatura → abrir caixa → venda → reenvio duplicado → fechamento cego → segundo fechamento recusado).
    - Resultado da prova (2026-12-02, site oficial local = mesmo código de produção): 17/17. TypeScript do app: sem erros.
+   - PACOTE 2 · AJUSTES PEDIDOS NO ACEITE (2026-12-02, downloads/nkway-app-ajustes/ do site), aplicado com APLICAR_AJUSTES_APP.cmd:
+     · Troco: em Dinheiro o app pede o valor recebido, mostra o troco estimado e envia o valor recebido no pagamento; o servidor calcula o troco (src/contrato.ts, src/fila.ts, App.tsx).
+     · Botão "Assinatura": arrastável na vertical e some sozinho quando a assinatura está ATIVA; continua em ⋯ → Assinatura (src/telas/AssinaturaFlutuante.tsx, App.tsx).
+     · Caixa abre sozinho ao entrar (fundo de troco salvo no aparelho, padrão R$ 100,00; ⋯ → Abrir caixa troca o valor e lembra) (App.tsx, src/catalogo.ts).
+     · Páginas do ERP no app abrem LOGADAS com a sessão do app, sem digitar login de novo: nova rota do SITE POST /api/mobile/entrar-web (token no corpo do formulário → cookie → 303) + WebView do app (src/Shell.tsx). WebView continua anônima.
+     · Bloqueio pelo fim do teste: a Home mostra a situação (teste/carência/somente leitura/bloqueado, dias restantes) e, bloqueado, o PDV vira uma tela "Acesso bloqueado" com atalho para Assinatura; em somente leitura o Cobrar é desabilitado. Quem bloqueia é sempre o servidor (src/api.ts, src/Shell.tsx, App.tsx).
+     · Dinheiro fica desabilitado quando o servidor marca o limite da gaveta.
 
 2. ARQUITETURA (não reescrever)
    Celular (app) → HTTPS → Vercel (nkway.vercel.app/api/mobile/*, repositório oficial nkway) → Supabase (via DATABASE_URL, só no servidor).
@@ -47,9 +54,11 @@ Cole este bloco inteiro como primeira mensagem do próximo chat.
    a) Totais da Home precisam de rota nova no SITE oficial (ex.: GET /api/mobile/resumo) — mexer só no repositório nkway, com validação completa; até lá ficam ocultos.
    b) PDV no celular: menos botões, fluxo mais rápido (pedido da usuária).
    c) Cartão: o app manda "credito"; avaliar perguntar crédito/débito na hora de cobrar.
-   d) Dinheiro recebido/troco: o app ainda não pede o valor recebido (o site calcula o troco a partir dele).
-   e) Produtos da conta criada pelo app: nascem vazios; cadastrar no site com o mesmo login (ou avaliar catálogo inicial pelo app, tarefa do site).
-   f) Repositório nkway-app: voltar a PRIVADO depois que a IA terminar de ler.
+   d) Pessoa física (só app): HOJE o cadastro exige CNPJ (site e app). Permitir CPF exige mexer no SITE: cadastro (CPF com DV), assinatura no Asaas como pessoa física e telas que mostram CNPJ. Tarefa separada, no repositório do site, antes de vender para quem não tem CNPJ.
+   e) Pix estático pré-cadastrado pelo usuário na tela de venda: exige campo de configuração no SITE (chave/código Pix da empresa, validado, vindos pelo sync) e a tela no app. Tarefa separada (site + app).
+   f) Asaas em PRODUÇÃO ainda está em SANDBOX: enquanto for assim, o cliente não consegue pagar de verdade e, após 14 + 3 + 30 dias, a conta criada pelo app bloqueia. Antes de vender: configurar a chave de produção do Asaas na Vercel (segredo da usuária) e testar um pagamento real.
+   g) Produtos da conta criada pelo app: nascem vazios; cadastrar no site com o mesmo login (ou avaliar catálogo inicial pelo app, tarefa do site).
+   h) Repositório nkway-app: voltar a PRIVADO depois que a IA terminar de ler.
 
 6. PROIBIÇÕES (mantidas)
    Novo Supabase/Neon · redefinir senha · recriar tabelas · rodar supabase/schema.sql · drizzle-kit push --force sem --tablesFilter="nk_*" · @supabase/supabase-js · mexer em DATABASE_URL sem falha comprovada · expor URL de banco/senha/.env/token/valores · app conectar direto no banco · A1/CSC/segredo/keystore no celular ou no repositório do app · ligar nkway-app à Vercel · editar package.json do site à mão · usar o protótipo local como contrato do app.

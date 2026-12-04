@@ -5,7 +5,8 @@ import { entrar, ErroApi, lerSessao, type Sessao } from "./src/api";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { ScrollView } from "react-native";
 import { abrirCaixa, fecharCaixa, lerEstadoCaixa, lerValor, type EstadoCaixa } from "./src/caixa";
-import { buscar, garantirEmpresa, porCodigo, sincronizar, ultimaSync, type Produto } from "./src/catalogo";
+import { buscar, garantirEmpresa, gravarPreferencia, lerPreferencia, porCodigo, sincronizar, ultimaSync, type Produto } from "./src/catalogo";
+import { FUNDO_TROCO_PADRAO } from "./src/contrato";
 import { diagnosticar } from "./src/diagnostico";
 import { Shell } from "./src/Shell";
 import { enfileirar, enviarPendentes, resumoFila, vendasNaoEnviadas, type FormaPagamento, type ItemVenda } from "./src/fila";
@@ -45,9 +46,23 @@ export default function App() {
     const sessaoLida = await lerSessao(t, email); // sem conexão/erro: o Login mostra a mensagem
     await garantirEmpresa(sessaoLida.empresaId);
     await salvarUltimoEmail(email);
+    // Entrou = caixa aberto para este operador (se ainda não estiver). Usa o fundo de troco salvo no
+    // aparelho (padrão R$ 100,00); para outro valor, ⋯ → Abrir caixa. Quem valida é o servidor.
+    let avisoCaixa = "";
+    try {
+      if (!(await lerEstadoCaixa(t)).aberto) {
+        const fundo = Number(await lerPreferencia("fundoTroco")) || FUNDO_TROCO_PADRAO;
+        const msg = await abrirCaixa(t, fundo);
+        avisoCaixa = `${msg} (abertura automática ao entrar)`;
+      }
+    } catch (e) {
+      avisoCaixa = e instanceof ErroApi && e.status === 401
+        ? ""
+        : "Caixa fechado e não foi possível abrir automaticamente. Peça ao gerente ou use ⋯ → Abrir caixa.";
+    }
     setSessao(sessaoLida);
     setToken(t);
-    setAviso("");
+    setAviso(avisoCaixa);
     setEstado("pronto");
   }, []);
   async function sair() {
@@ -132,6 +147,10 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
   // Fechamento cego pelo contrato do site: uma contagem por forma de pagamento (texto) + justificativa opcional.
   const [contagem, setContagem] = useState<Record<string, string>>({});
   const [justificativa, setJustificativa] = useState("");
+  // Cobrar: forma escolhida e, no dinheiro, o valor recebido (o troco é calculado pelo servidor).
+  const [formaSel, setFormaSel] = useState<FormaPagamento | null>(null);
+  const [recebido, setRecebido] = useState("");
+  const [assinaturaAberta, setAssinaturaAberta] = useState(false);
   const [diag, setDiag] = useState("");
   const [permissao, pedirPermissao] = useCameraPermissions();
   const lido = useRef(0);
@@ -171,6 +190,8 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
   useEffect(() => { void buscar(texto).then(setProdutos); }, [texto]);
   const qtd = carrinho.reduce((n, l) => n + l.quantidade, 0);
   const total = useMemo(() => carrinho.reduce((t, l) => t + (l.precoEstimado ?? 0) * l.quantidade, 0), [carrinho]);
+  const recebidoN = formaSel === "dinheiro" ? lerValor(recebido) : null;
+  const trocoEstimado = recebidoN === null ? null : recebidoN < total ? null : Math.round((recebidoN - total) * 100) / 100;
   function adicionar(p: Produto) {
     setCarrinho((c) => {
       const i = c.findIndex((l) => l.produtoId === p.id);
@@ -181,15 +202,17 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
   function remover(id: string) {
     setCarrinho((c) => c.flatMap((l) => (l.produtoId !== id ? [l] : l.quantidade > 1 ? [{ ...l, quantidade: l.quantidade - 1 }] : [])));
   }
-  async function finalizar(forma: FormaPagamento) {
+  async function finalizar(forma: FormaPagamento, valorRecebido?: number | null) {
     try {
-      await enfileirar(carrinho, forma, usuario);
+      await enfileirar(carrinho, forma, usuario, valorRecebido);
     } catch (e) {
       setCobrando(false);
       return Alert.alert("Venda não registrada", e instanceof Error ? e.message : "Confira o carrinho e tente de novo.");
     }
     setCarrinho([]);
     setCobrando(false);
+    setFormaSel(null);
+    setRecebido("");
     setAviso("Venda salva. Enviando…");
     await atualizarFila();
     const r = await enviarPendentes(token, usuario);
@@ -209,7 +232,9 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
     setOcupado(true);
     try {
       if (tipo === "abrir") {
-        const msg = await abrirCaixa(token, lerValor(valor) as number);
+        const fundo = lerValor(valor) as number;
+        const msg = await abrirCaixa(token, fundo);
+        await gravarPreferencia("fundoTroco", String(fundo)).catch(() => undefined); // lembra para a próxima abertura automática
         setPainel(null);
         setValor("");
         Alert.alert("Abertura", msg);
@@ -256,6 +281,19 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
   }
   return (
     <View style={{ flex: 1 }}>
+      {/* Assinatura aberta pelo menu ⋯ (o botão flutuante fica em App.tsx e some quando há plano ativo). */}
+      <AssinaturaFlutuante mostrar={false} token={token} email={sessao.email} aberto={assinaturaAberta} aoFechar={() => setAssinaturaAberta(false)} aoExpirar={aoExpirar} />
+      {sessao.bloqueada && (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(29,50,42,0.96)", justifyContent: "center", alignItems: "center", padding: 28 }]}>
+          <Text style={{ color: "#fff", fontSize: 22, fontWeight: "800", textAlign: "center" }}>Acesso bloqueado</Text>
+          <Text style={{ color: "#dbe5dd", fontSize: 14, textAlign: "center", marginTop: 10 }}>{sessao.acesso?.mensagem || "O teste terminou. Regularize a assinatura para voltar a vender."}</Text>
+          <Pressable style={[s.botao, s.cobrar, { minWidth: 220 }]} onPress={() => setAssinaturaAberta(true)}><Text style={s.botaoTexto}>Assinatura</Text></Pressable>
+          <Pressable style={{ marginTop: 16 }} onPress={sair}><Text style={[s.link, { color: "#fff" }]}>Sair</Text></Pressable>
+        </View>
+      )}
+      {sessao.somenteLeitura && !sessao.bloqueada && (
+        <Text style={[s.faixa, { backgroundColor: cor.alerta }]}>Somente leitura: o servidor suspendeu as vendas. Regularize em ⋯ → Assinatura.</Text>
+      )}
       <View style={s.topo}>
         <Pressable onPress={aoVoltar} hitSlop={12} style={{ marginRight: 12 }}><Text style={s.link}>‹ Início</Text></Pressable>
         <View style={{ flex: 1 }}>
@@ -267,7 +305,7 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
         <Pressable onPress={() => setPainel("menu")} hitSlop={12}><Text style={[s.link, { fontSize: 26 }]}>⋯</Text></Pressable>
       </View>
       {caixa && !caixa.aberto && (
-        <Pressable onPress={() => { setValor(""); setPainel("abrir"); }}>
+        <Pressable onPress={() => { void lerPreferencia("fundoTroco").then((v) => setValor(v ?? String(FUNDO_TROCO_PADRAO))); setPainel("abrir"); }}>
           <Text style={s.faixa}>Caixa fechado. Toque aqui para abrir o caixa.</Text>
         </Pressable>
       )}
@@ -301,7 +339,7 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
       {qtd > 0 && !cobrando && (
         <View style={s.barra}>
           <Pressable onPress={() => setCarrinho([])} hitSlop={8}><Text style={[s.link, { color: cor.erro }]}>Limpar</Text></Pressable>
-          <Pressable style={[s.botao, s.cobrar]} onPress={() => setCobrando(true)}>
+          <Pressable style={[s.botao, s.cobrar, sessao.somenteLeitura && { opacity: 0.4 }]} disabled={sessao.somenteLeitura} onPress={() => setCobrando(true)}>
             <Text style={s.botaoTexto}>Cobrar {qtd} {qtd === 1 ? "item" : "itens"} · {moeda.format(total)}</Text>
           </Pressable>
         </View>
@@ -309,20 +347,46 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
       {cobrando && (
         <View style={s.painel}>
           <Text style={s.titulo}>{moeda.format(total)}</Text>
-          <Text style={s.sub}>Valor estimado. O total final é calculado pelo servidor.</Text>
-          {(["dinheiro", "cartao", "pix"] as const).map((f) => (
-            <Pressable key={f} style={s.botao} onPress={() => finalizar(f)}>
-              <Text style={s.botaoTexto}>{f === "dinheiro" ? "Dinheiro" : f === "cartao" ? "Cartão" : "Pix"}</Text>
+          <Text style={s.sub}>Valor estimado. O total final e o troco são calculados pelo servidor.</Text>
+          {(["dinheiro", "cartao", "pix"] as const).map((f) => {
+            const bloqueada = f === "dinheiro" && caixa?.bloquearVendaDinheiro === true;
+            return (
+              <Pressable
+                key={f}
+                style={[s.botao, formaSel === f && { borderWidth: 2, borderColor: cor.verde }, bloqueada && { opacity: 0.4 }]}
+                disabled={bloqueada}
+                onPress={() => { setFormaSel(f); setRecebido(total.toFixed(2).replace(".", ",")); }}
+              >
+                <Text style={s.botaoTexto}>{f === "dinheiro" ? (bloqueada ? "Dinheiro (limite da gaveta atingido)" : "Dinheiro") : f === "cartao" ? "Cartão" : "Pix"}</Text>
+              </Pressable>
+            );
+          })}
+          {formaSel === "dinheiro" && (
+            <>
+              <Text style={s.sub}>Valor recebido do cliente</Text>
+              <TextInput style={[s.campo, { fontSize: 22 }]} placeholder="0,00" keyboardType="decimal-pad" value={recebido} onChangeText={setRecebido} autoFocus />
+              <Text style={[s.sub, { fontSize: 16, color: cor.verde }]}>
+                {trocoEstimado === null ? "O valor recebido não pode ser menor que o total." : `Troco estimado: ${moeda.format(trocoEstimado)}`}
+              </Text>
+              <Pressable style={[s.botao, s.cobrar, (ocupado || trocoEstimado === null) && { opacity: 0.5 }]} disabled={ocupado || trocoEstimado === null} onPress={() => finalizar("dinheiro", lerValor(recebido))}>
+                <Text style={s.botaoTexto}>Confirmar venda em dinheiro</Text>
+              </Pressable>
+            </>
+          )}
+          {formaSel && formaSel !== "dinheiro" && (
+            <Pressable style={[s.botao, s.cobrar, ocupado && { opacity: 0.5 }]} disabled={ocupado} onPress={() => finalizar(formaSel)}>
+              <Text style={s.botaoTexto}>Confirmar venda em {formaSel === "cartao" ? "cartão" : "Pix"}</Text>
             </Pressable>
-          ))}
-          <Pressable onPress={() => setCobrando(false)} style={{ alignItems: "center", padding: 14 }}><Text style={s.link}>Voltar</Text></Pressable>
+          )}
+          <Pressable onPress={() => { setCobrando(false); setFormaSel(null); }} style={{ alignItems: "center", padding: 14 }}><Text style={s.link}>Voltar</Text></Pressable>
         </View>
       )}
       {painel === "menu" && (
         <View style={s.painel}>
           {caixa?.aberto
             ? <Opcao texto="Fechar caixa" onPress={() => { setValor(""); setPainel("fechar"); }} />
-            : <Opcao texto="Abrir caixa" onPress={() => { setValor(""); setPainel("abrir"); }} />}
+            : <Opcao texto="Abrir caixa" onPress={() => { void lerPreferencia("fundoTroco").then((v) => setValor(v ?? String(FUNDO_TROCO_PADRAO))); setPainel("abrir"); }} />}
+          <Opcao texto="Assinatura" onPress={() => { setPainel(null); setAssinaturaAberta(true); }} />
           <Opcao texto="Sincronizar agora" onPress={() => { setPainel(null); void rodada(); }} />
           <Opcao texto="Diagnóstico" onPress={abrirDiagnostico} />
           <Opcao texto="Sair da conta" perigo onPress={sair} />

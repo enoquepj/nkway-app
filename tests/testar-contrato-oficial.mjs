@@ -21,6 +21,7 @@ import {
   corpoFecharCaixa,
   corpoVenda,
   estimarCiclo,
+  FUNDO_TROCO_PADRAO,
   lerAssinatura,
   lerCadastro,
   lerDinheiro,
@@ -63,6 +64,22 @@ await caso("venda: corpo no formato do site (tipo sem_nota, qtd/preco, pagamento
   assert.equal(r.total, 23.58);
   assert.deepEqual(corpoVenda("f", [{ produtoId: "p", quantidade: 1, precoEstimado: 10 }], "cartao").corpo.pagamentos, [{ forma: "credito", valor: 10 }]);
   assert.deepEqual(corpoVenda("f", [{ produtoId: "p", quantidade: 1, precoEstimado: 10 }], "pix").corpo.pagamentos, [{ forma: "pix", valor: 10 }]);
+});
+await caso("venda em dinheiro: valor recebido vai no pagamento e o troco é a diferença", () => {
+  const itens = [{ produtoId: "p", quantidade: 2, precoEstimado: 6.79 }];
+  const exato = corpoVenda("f", itens, "dinheiro", 13.58);
+  assert.equal(exato.ok, true);
+  assert.equal(exato.corpo.pagamentos[0].valor, 13.58);
+  assert.equal(exato.troco, 0);
+  const comTroco = corpoVenda("f", itens, "dinheiro", 20);
+  assert.equal(comTroco.corpo.pagamentos[0].valor, 20);
+  assert.equal(comTroco.troco, 6.42);
+  assert.equal(comTroco.total, 13.58);
+  assert.match(corpoVenda("f", itens, "dinheiro", 10).erro, /menor que o total/);
+  const pix = corpoVenda("f", itens, "pix", 20); // valor recebido só vale para dinheiro
+  assert.equal(pix.corpo.pagamentos[0].valor, 13.58);
+  assert.equal(pix.troco, 0);
+  assert.equal(FUNDO_TROCO_PADRAO, 100);
 });
 await caso("venda: recusa carrinho vazio, item sem preço e total zerado antes de gastar internet", () => {
   assert.equal(corpoVenda("f", [], "pix").ok, false);
@@ -158,6 +175,20 @@ try {
     assert.equal(c.acesso?.nivel, "trial");
     empresaId = r.json.empresa.id;
     token = c.token;
+  });
+  await caso("ponte de sessão: página do site abre logada com o cookie criado a partir do token do app", async () => {
+    const get = await fetch(`${BASE}/api/mobile/entrar-web`);
+    assert.equal(get.status, 405);
+    const fd = new FormData(); fd.set("token", token); fd.set("para", "/produtos");
+    const r = await fetch(`${BASE}/api/mobile/entrar-web`, { method: "POST", body: fd, redirect: "manual" });
+    assert.equal(r.status, 303);
+    assert.equal(r.headers.get("location"), "/produtos");
+    const cookie = (r.headers.get("set-cookie") ?? "").split(";")[0];
+    assert.match(cookie, /nkway\.sessao=/);
+    const pagina = await fetch(`${BASE}/produtos`, { headers: { cookie }, redirect: "manual" });
+    assert.equal(pagina.status, 200, "abre logada, sem tela de login");
+    const ruim = new FormData(); ruim.set("token", "token.mentira"); ruim.set("para", "/produtos");
+    assert.equal((await fetch(`${BASE}/api/mobile/entrar-web`, { method: "POST", body: ruim, redirect: "manual" })).status, 401);
   });
   await caso("a conta criada pelo app entra pela sessão e pelo login", async () => {
     const s = await get("/api/mobile/sessao", token);

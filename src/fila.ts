@@ -15,8 +15,8 @@ export type VendaFila = { idFila: string; estado: "pendente" | "enviada" | "erro
 // Único ponto que monta o corpo enviado, no contrato OFICIAL do site (docs/CONTRATO_API_MOBILE.md):
 // tipo "sem_nota", itens com qtd/preco e pagamento com valor. Lança erro com mensagem se o carrinho
 // não puder ser vendido (item sem preço, por exemplo); quem grava é o enfileirar.
-function montarCorpo(idFila: string, itens: ItemVenda[], forma: FormaPagamento) {
-  const r = corpoVenda(idFila, itens, forma);
+function montarCorpo(idFila: string, itens: ItemVenda[], forma: FormaPagamento, recebido?: number | null) {
+  const r = corpoVenda(idFila, itens, forma, recebido);
   if (!r.ok) throw new Error(r.erro);
   return r.corpo;
 }
@@ -31,13 +31,14 @@ async function tabela() {
   return db;
 }
 
-export async function enfileirar(itens: ItemVenda[], forma: FormaPagamento, usuario: string) {
+/** `recebido` (só em dinheiro) é o valor que o cliente entregou; o servidor calcula o troco. */
+export async function enfileirar(itens: ItemVenda[], forma: FormaPagamento, usuario: string, recebido?: number | null) {
   const db = await tabela();
   const idFila = Crypto.randomUUID();
   const criadaEm = Date.now();
   await db.runAsync(
     "INSERT INTO fila_vendas (idFila, corpo, criadaEm, usuario) VALUES (?, ?, ?, ?)",
-    idFila, JSON.stringify(montarCorpo(idFila, itens, forma)), criadaEm, usuario,
+    idFila, JSON.stringify(montarCorpo(idFila, itens, forma, recebido)), criadaEm, usuario,
   );
   return idFila;
 }

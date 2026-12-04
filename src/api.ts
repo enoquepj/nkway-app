@@ -1,4 +1,5 @@
 import Constants from "expo-constants";
+import { lerAcesso, type Acesso } from "./contrato";
 
 // Só a URL pública do servidor. Nenhum segredo, certificado ou senha fica no app.
 const API_URL = String(Constants.expoConfig?.extra?.apiUrl ?? "https://nkway.vercel.app").replace(/\/$/, "");
@@ -68,7 +69,18 @@ export async function contratarAssinatura(token: string, corpo: Record<string, s
   return chamar<Record<string, unknown>>("/api/mobile/assinatura", { metodo: "POST", token, corpo });
 }
 
-export type Sessao = { usuario: string; email: string; empresa: string; empresaId: string; permissoes: string[] | null; bruto: Record<string, unknown> };
+export type Sessao = {
+  usuario: string;
+  email: string;
+  empresa: string;
+  empresaId: string;
+  permissoes: string[] | null;
+  bruto: Record<string, unknown>;
+  /** Situação do teste/assinatura decidida pelo servidor (régua 14 → 3 → 30 dias); null se o site não mandar. */
+  acesso: Acesso | null;
+  bloqueada: boolean;
+  somenteLeitura: boolean;
+};
 
 function listaPermissoes(...fontes: unknown[]): string[] | null {
   for (const f of fontes) {
@@ -93,5 +105,8 @@ export async function lerSessao(token: string, emailDigitado = ""): Promise<Sess
     empresaId: String(empresa.id ?? dados.empresaId ?? dados.empresa_id ?? usuario.empresaId ?? empresa.nome ?? ""),
     permissoes,
     bruto: dados,
+    acesso: lerAcesso(dados.acesso),
+    bloqueada: dados.bloqueada === true,
+    somenteLeitura: dados.somenteLeitura === true,
   };
 }
