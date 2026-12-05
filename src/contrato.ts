@@ -198,6 +198,40 @@ export function lerPixEstaticoConfig(config: unknown): string {
   return typeof valor === "string" ? valor.trim() : "";
 }
 
+/* ------------------------------------------------------------------ resumo da loja (Home) */
+
+export type ResumoLoja = {
+  hoje: { vendas: number; total: number };
+  mes: { vendas: number; total: number };
+  ticketMedio: number;
+  caixa: { aberto: boolean; numero?: number; terminal?: string; operador?: string };
+};
+
+/** Lê GET /api/mobile/resumo. null quando o servidor não devolveu um resumo utilizável. */
+export function lerResumo(dados: unknown): ResumoLoja | null {
+  const d = dados && typeof dados === "object" ? (dados as Record<string, unknown>) : null;
+  if (!d || d.ok === false) return null;
+  const bloco = (v: unknown) => {
+    const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+    const n = Number(o.vendas ?? 0);
+    const t = Number(o.total ?? 0);
+    return { vendas: Number.isFinite(n) ? n : 0, total: Number.isFinite(t) ? t : 0 };
+  };
+  const c = d.caixa && typeof d.caixa === "object" ? (d.caixa as Record<string, unknown>) : {};
+  const numero = Number(c.numero);
+  return {
+    hoje: bloco(d.hoje),
+    mes: bloco(d.mes),
+    ticketMedio: Number.isFinite(Number(d.ticketMedio)) ? Number(d.ticketMedio) : 0,
+    caixa: {
+      aberto: c.aberto === true,
+      ...(Number.isFinite(numero) ? { numero } : {}),
+      ...(typeof c.terminal === "string" ? { terminal: c.terminal } : {}),
+      ...(typeof c.operador === "string" ? { operador: c.operador } : {}),
+    },
+  };
+}
+
 export function lerFechamento(dados: Record<string, unknown>): { diverge: boolean; pendenteHomologacao: boolean } {
   return { diverge: dados.diverge === true, pendenteHomologacao: dados.pendenteHomologacao === true };
 }

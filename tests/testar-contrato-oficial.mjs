@@ -29,6 +29,7 @@ import {
   lerDinheiro,
   lerEstadoCaixa,
   lerPixEstaticoConfig,
+  lerResumo,
   textoDinheiro,
   validarCadastro,
 } from "../src/contrato.ts";
@@ -140,6 +141,14 @@ await caso("config do sync: lê o Pix estático da empresa (vazio quando não h�
   assert.equal(lerPixEstaticoConfig({}), "");
   assert.equal(lerPixEstaticoConfig({ pixEstatico: 123 }), "");
   assert.equal(lerPixEstaticoConfig({ pixEstatico: "  000201abc  " }), "000201abc");
+});
+await caso("resumo da loja: lê hoje, mês, ticket médio e caixa; null quando não vem", () => {
+  assert.equal(lerResumo(null), null);
+  assert.equal(lerResumo({ ok: false }), null);
+  const r = lerResumo({ ok: true, hoje: { vendas: 2, total: 30 }, mes: { vendas: 5, total: 120.5 }, ticketMedio: 24.1, caixa: { aberto: true, numero: 7, terminal: "CAIXA 1", operador: "Maria" } });
+  assert.deepEqual(r, { hoje: { vendas: 2, total: 30 }, mes: { vendas: 5, total: 120.5 }, ticketMedio: 24.1, caixa: { aberto: true, numero: 7, terminal: "CAIXA 1", operador: "Maria" } });
+  const vazio = lerResumo({ ok: true });
+  assert.deepEqual(vazio, { hoje: { vendas: 0, total: 0 }, mes: { vendas: 0, total: 0 }, ticketMedio: 0, caixa: { aberto: false } });
 });
 await caso("assinatura: corpo com precoId; estimativa do anual", () => {
   assert.deepEqual(corpoContratar({ planoId: "app", precoId: "preco-1", ciclo: "anual", forma: "boleto" }), { planoId: "app", precoId: "preco-1", ciclo: "anual", formaPagamento: "boleto" });
@@ -260,6 +269,17 @@ try {
     assert.equal(typeof y.json.cursor, "string");
     for (const p of y.json.produtos) assert.ok("gtin" in p && "sku" in p, "o produto do site traz gtin e sku");
     assert.equal(lerPixEstaticoConfig(y.json.config), "", "sem Pix cadastrado, o config vem sem código");
+  });
+  await caso("resumo da loja (Home): o servidor devolve os totais e a situação do caixa", async () => {
+    const r = await get("/api/mobile/resumo", token);
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    const resumo = lerResumo(r.json);
+    assert.ok(resumo, "resumo legível");
+    assert.equal(typeof resumo.hoje.vendas, "number");
+    assert.equal(typeof resumo.mes.total, "number");
+    assert.equal(typeof resumo.ticketMedio, "number");
+    assert.equal(typeof resumo.caixa.aberto, "boolean");
+    assert.equal(JSON.stringify(r.json).toLowerCase().includes("esperado"), false, "o resumo nunca traz valor esperado de caixa");
   });
   await caso("assinatura GET: plano vigente do app com precoId", async () => {
     const r = await get("/api/mobile/assinatura", token);

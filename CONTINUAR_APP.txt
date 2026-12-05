@@ -20,6 +20,12 @@ NOVIDADE (2026-12-04) — CRÉDITO OU DÉBITO NA COBRANÇA (APP)
    - Prova: TypeScript do app sem erros (tsconfig.app.json) e teste do contrato contra o site oficial local: 23/23 cenários.
    - Aplicar com `APLICAR_CREDITO_DEBITO_APP.cmd` (dentro da pasta do pacote) e publicar pelo GitHub Desktop.
 
+NOVIDADE (2026-12-04) — TOTAIS DA LOJA NA HOME (APP)
+   - SITE: nova rota `GET /api/mobile/resumo` (totais de vendas faturadas da loja: hoje, mês, ticket médio e a situação do caixa do operador, sem valor esperado).
+   - APP (pacote `downloads/nkway-app-resumo-home/`, base `0ac98ad`, 6 arquivos): `src/api.ts` ganha `lerResumo`; `src/contrato.ts` ganha o leitor puro `lerResumo` (`ResumoLoja`); `src/Shell.tsx` mostra "Vendas hoje (toda a loja)", "Vendas no mês" e "Ticket médio do mês" na aba Vendas da Home, e some com o aviso quando o servidor responde; `tests/testar-contrato-oficial.mjs` confere o leitor e a rota; `docs/CONTRATO_API_MOBILE.md` documenta a rota.
+   - Prova: TypeScript do app sem erros (tsconfig.app.json) e teste do contrato contra o site oficial local: 25/25 cenários.
+   - Aplicar com `APLICAR_RESUMO_HOME_APP.cmd` (dentro da pasta do pacote) e publicar pelo GitHub Desktop. O app depende do site com a rota publicada.
+
 0. CONFERÊNCIA (somente leitura, nesta ordem)
    - GET https://nkway.vercel.app/api/health → {"ok":true}
    - Só depois: GET https://nkway.vercel.app/api/versao → SHA de produção (último conferido: d68a89484f91ecec7b5f7a77be712bde63fe24f8).
@@ -69,7 +75,7 @@ NOVIDADE (2026-12-04) — CRÉDITO OU DÉBITO NA COBRANÇA (APP)
    5.6 Atualizações: nova versão = novo build + envio à Play Store.
 
 5. PENDÊNCIAS CONHECIDAS (depois do APK)
-   a) Totais da Home precisam de rota nova no SITE oficial (ex.: GET /api/mobile/resumo) — mexer só no repositório nkway, com validação completa; até lá ficam ocultos.
+   a) Totais da Home: FEITO. Rota `GET /api/mobile/resumo` no site (pacote `downloads/resumo-home/`, base `f3421ec`) e Home do app mostrando hoje, mês e ticket médio (pacote `downloads/nkway-app-resumo-home/`, base `0ac98ad`).
    b) PDV no celular: menos botões, fluxo mais rápido (pedido da usuária).
    c) Cartão: FEITO. O app pergunta crédito ou débito na tela Cobrar e envia `credito` ou `debito` (pacote `downloads/nkway-app-credito-debito/`, base `443b83e`); o site já gravava as duas formas separadamente.
    d) Pessoa física: FEITO. Site publicado em `c5fee31` e app no pacote `downloads/nkway-app-pessoa-fisica/` (base `772ee5c`): cadastro e assinatura aceitam CPF ou CNPJ. Conta de pessoa física não emite NF-e/NFC-e.

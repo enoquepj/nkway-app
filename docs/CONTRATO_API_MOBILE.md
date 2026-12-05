@@ -54,6 +54,10 @@ ausente = `false`.
 - `config` traz a configuração do PDV já sanitizada pelo site; `config.pixEstatico` é o "Pix copia e cola" da empresa (vazio = sem código). O app só mostra esse código na tela Cobrar → Pix e pode compartilhar; nunca monta código de Pix.
 - `gtin` é o código de barras (leitor) e `sku` o código interno. Produto excluído/desativado no site só some do aparelho no sync completo (o app faz um a cada 24 h ou no "Sincronizar agora").
 
+### `GET /api/mobile/resumo` (Home do app)
+- 200 `{ ok, hoje: { vendas, total }, mes: { vendas, total }, ticketMedio, caixa: { aberto, numero?, terminal?, operador? }, servidorEm }` — só vendas **faturadas** da loja; dia e mês no fuso America/Sao_Paulo. `caixa` é a sessão do operador, **sem** valor esperado (o fechamento continua cego).
+- 401 sem token · 403 empresa bloqueada.
+
 ### `POST /api/mobile/vendas` (permissão `pdv.vender` ou `dav.criar`)
 - req `{ idFila, tipo: "sem_nota" | "dav" | "fiscal", itens: [{ produtoId, qtd, preco }], pagamentos: [{ forma, valor }], clienteId?, desconto?, frete? }`
   — o app do PDV manda `tipo: "sem_nota"`; `forma`: `dinheiro` · `pix` · `credito` · `debito` (o app pergunta crédito ou débito na hora de cobrar) · `boleto` · `prazo`.

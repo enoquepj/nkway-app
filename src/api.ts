@@ -54,6 +54,11 @@ export async function entrar(email: string, senha: string): Promise<string> {
   return token;
 }
 
+/** GET /api/mobile/resumo — totais de vendas da loja (hoje, mês, ticket médio) e situação do caixa. */
+export async function lerResumo(token: string): Promise<Record<string, unknown>> {
+  return chamar<Record<string, unknown>>("/api/mobile/resumo", { token });
+}
+
 /** POST /api/mobile/cadastro (público) — criar conta pelo app. 201 devolve o mesmo formato do entrar + acesso. */
 export async function cadastrarConta(corpo: Record<string, string>): Promise<Record<string, unknown>> {
   return chamar<Record<string, unknown>>("/api/mobile/cadastro", { metodo: "POST", corpo });

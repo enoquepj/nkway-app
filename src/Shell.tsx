@@ -16,13 +16,15 @@ type PropsWeb = {
 const WebView = WebViewBase as unknown as ComponentType<PropsWeb>;
 import Constants from "expo-constants";
 import type { Sessao } from "./api";
-import { ErroApi } from "./api";
+import { ErroApi, lerResumo } from "./api";
+import { lerResumo as lerResumoLoja, type ResumoLoja } from "./contrato";
 import { lerEstadoCaixa, type EstadoCaixa } from "./caixa";
 import { contarProdutos } from "./catalogo";
 import { resumoFila, vendasHoje } from "./fila";
 
 const API_URL = String(Constants.expoConfig?.extra?.apiUrl ?? "https://nkway.vercel.app").replace(/\/$/, "");
 
+const reais = (v: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number.isFinite(v) ? v : 0);
 const cor = { fundo: "#F3F4F1", papel: "#FFFFFF", tinta: "#1D322A", suave: "#5F7066", linha: "#E3E8E0", marca: "#20392E", menu: "#2F7A5F", menuLinha: "#4C9077", destaque: "#8BC34A", azul: "#2C6E9B", erro: "#9A3B2E" };
 
 /**
@@ -194,6 +196,7 @@ function Inicio({ token, usuario, sessao, pode, aoExpirar, irPara }: { token: st
   const [hoje, setHoje] = useState(0);
   const [pendentes, setPendentes] = useState(0);
   const [produtos, setProdutos] = useState(0);
+  const [resumo, setResumo] = useState<ResumoLoja | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -201,6 +204,8 @@ function Inicio({ token, usuario, sessao, pode, aoExpirar, irPara }: { token: st
       setPendentes((await resumoFila(usuario)).pendentes);
       setProdutos(await contarProdutos());
       try { setCaixa(await lerEstadoCaixa(token)); } catch (e) { if (e instanceof ErroApi && e.status === 401) aoExpirar(); }
+      // Totais da loja: só aparecem quando o servidor responde; sem rede ou sem rota, a Home fica como estava.
+      try { setResumo(lerResumoLoja(await lerResumo(token))); } catch (e) { if (e instanceof ErroApi && e.status === 401) aoExpirar(); }
     })();
   }, [token, usuario, aoExpirar]);
 
@@ -229,6 +234,13 @@ function Inicio({ token, usuario, sessao, pode, aoExpirar, irPara }: { token: st
             <Linha rotulo="Vendas" titulo="Hoje neste aparelho" valor={String(hoje)} />
             <Linha rotulo="Vendas" titulo="Aguardando envio" valor={String(pendentes)} alerta={pendentes > 0} />
             <Linha rotulo="Caixa" titulo="Situação" valor={caixa ? (caixa.aberto ? "Aberto" : "Fechado") : "—"} alerta={!!caixa && !caixa.aberto} />
+            {resumo && (
+              <>
+                <Linha rotulo="Loja" titulo="Vendas hoje (toda a loja)" valor={`${resumo.hoje.vendas} · ${reais(resumo.hoje.total)}`} />
+                <Linha rotulo="Loja" titulo="Vendas no mês" valor={`${resumo.mes.vendas} · ${reais(resumo.mes.total)}`} />
+                <Linha rotulo="Loja" titulo="Ticket médio do mês" valor={reais(resumo.ticketMedio)} />
+              </>
+            )}
             {pode({ tipo: "pdv" }) ? (
               <Pressable style={s.novaVenda} onPress={() => irPara({ tipo: "pdv" })}>
                 <Text style={s.novaVendaTexto}>Nova Venda</Text>
@@ -270,7 +282,7 @@ function Inicio({ token, usuario, sessao, pode, aoExpirar, irPara }: { token: st
         )}
       </View>
 
-      <Text style={s.nota}>Totais de vendas da loja (hoje, mês, ticket médio) aparecem aqui quando o servidor tiver a rota de resumo para o app.</Text>
+      {!resumo && <Text style={s.nota}>Totais de vendas da loja (hoje, mês, ticket médio) aparecem aqui quando o servidor responder.</Text>}
     </ScrollView>
   );
 }
