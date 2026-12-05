@@ -31,10 +31,11 @@ ausente = `false`.
 - 401 `{ ok:false, erro }` (e-mail/senha não conferem; usuário desativado)
 
 ### `POST /api/mobile/cadastro` — criar conta pelo app (E7)
-- req `{ empresa (≥3), cnpj (14 dígitos com DV), nome (≥2), email, senha (6–128), telefone (10 ou 11 dígitos, com DDD), uf (sigla), municipio?, porte?, regime? }`
+- req `{ empresa (≥3), cnpj (CPF de 11 ou CNPJ de 14 dígitos, com DV), nome (≥2), email, senha (6–128), telefone (10 ou 11 dígitos, com DDD), uf (sigla), municipio?, porte?, regime? }`
   — `porte`/`regime`: `MEI`/`mei` (padrão), `ME`/`simples`, `ME`/`presumido`, `EPP`/`presumido`.
 - **201** `{ ok, token, tokenType, expiresIn, usuario, empresa, acesso: { nivel, diasRestantes, mensagem, bloqueada, somenteLeitura, trialTerminaEm } }` — mesmo formato do entrar: o app entra direto.
-- 400 `{ ok:false, erro, campo }` (entrada inválida; e-mail ou CNPJ já cadastrados).
+- 400 `{ ok:false, erro, campo }` (entrada inválida; e-mail ou CPF/CNPJ já cadastrados).
+- O documento vai no campo `cnpj` (o app manda nele os dígitos do CPF) e `empresa.cnpj` devolve o documento mascarado. A empresa guarda `fiscal.tipoPessoa` ("F" ou "J"), que o app não vê. Conta de pessoa física não emite NF-e/NFC-e: o emissor do site exige CNPJ válido.
 - A conta nasce no plano `app`, em teste de 14 dias, **sem produtos**: cadastre-os no site com o mesmo login.
 
 ### `POST /api/mobile/entrar-web` — ponte de sessão para as páginas do site abertas no app

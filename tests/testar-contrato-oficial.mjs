@@ -15,6 +15,8 @@ import { randomUUID } from "node:crypto";
 import {
   UFS,
   cnpjValido,
+  cpfValido,
+  documentoValido,
   corpoAbrirCaixa,
   corpoCadastro,
   corpoContratar,
@@ -108,7 +110,7 @@ await caso("caixa: estado do site (sessao null = fechado) vira aberto/fechado, n
   assert.deepEqual(aberto.formas, [{ id: "dinheiro", rotulo: "Dinheiro" }, { id: "pix", rotulo: "PIX" }]);
   assert.equal(lerEstadoCaixa({ ok: true, aberto: false, sessao: { sessaoId: "s1" } }).aberto, false);
 });
-await caso("criar conta: valida como o site (empresa, CNPJ com DV, telefone, UF, senha)", () => {
+await caso("criar conta: valida como o site (empresa, CPF ou CNPJ com DV, telefone, UF, senha)", () => {
   const vazio = { empresa: "", cnpj: "", nome: "", email: "", telefone: "", uf: "", municipio: "", porte: "MEI", regime: "mei", senha: "" };
   const erros = validarCadastro(vazio);
   for (const campo of ["empresa", "nome", "cnpj", "email", "telefone", "uf", "senha"]) assert.ok(erros[campo], campo);
@@ -116,6 +118,18 @@ await caso("criar conta: valida como o site (empresa, CNPJ com DV, telefone, UF,
   assert.equal(cnpjValido("12345678000195"), true, "CNPJ de exemplo com DV válido");
   assert.equal(cnpjValido("12345678000196"), false);
   assert.equal(cnpjValido("1234567800019"), false);
+  assert.equal(cpfValido("11111111111"), false, "CPF com dígitos repetidos");
+  assert.equal(cpfValido("12345678909"), true, "CPF de exemplo com DV válido");
+  assert.equal(cpfValido("12345678908"), false);
+  assert.equal(cpfValido("1234567890"), false);
+  assert.equal(documentoValido("12345678909"), true);
+  assert.equal(documentoValido("12345678000195"), true);
+  assert.equal(documentoValido("1234567890"), false);
+  assert.deepEqual(
+    validarCadastro({ ...vazio, empresa: "Bar do Zé", nome: "Zé", email: "ze@teste.com.br", telefone: "69999991234", uf: "RO", senha: "123456", cnpj: "12345678909" }),
+    {},
+    "formulário de pessoa física passa na validação do app",
+  );
   assert.equal(UFS.length, 27);
   assert.ok(UFS.includes("SP"));
 });
@@ -149,8 +163,17 @@ function cnpjNovo() {
   return [...b, d1, dv([...b, d1])].join("");
 }
 
+function cpfNovo() {
+  const b = Array.from({ length: 9 }, () => Math.floor(Math.random() * 10));
+  if (b.every((d) => d === b[0])) b[0] = (b[0] + 1) % 10;
+  const dv = (d) => { let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * (d.length + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; };
+  const d1 = dv(b);
+  return [...b, d1, dv([...b, d1])].join("");
+}
+
 const form = { empresa: `LOJA TESTE APP ${randomUUID().slice(0, 6)}`, cnpj: cnpjNovo(), nome: "Teste App", email: `app-${randomUUID()}@teste.nkway.invalid`, telefone: "69999991234", uf: "RO", municipio: "Ji-Paraná", porte: "ME", regime: "simples", senha: "TesteApp!123" };
 let empresaId = "";
+let empresaPfId = "";
 let token = "";
 let precoId = "";
 let assinaturaId = "";
@@ -175,6 +198,21 @@ try {
     assert.equal(c.acesso?.nivel, "trial");
     empresaId = r.json.empresa.id;
     token = c.token;
+  });
+  await caso("cadastro com CPF (corpo do app) → 201 de pessoa física, documento mascarado e sessão em trial", async () => {
+    const cpf = cpfNovo();
+    const formPf = { ...form, empresa: `BAR TESTE APP ${randomUUID().slice(0, 6)}`, cnpj: cpf, nome: "Teste PF", email: `app-pf-${randomUUID()}@teste.nkway.invalid` };
+    assert.deepEqual(validarCadastro(formPf), {});
+    const r = await post("/api/mobile/cadastro", corpoCadastro(formPf));
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    empresaPfId = r.json.empresa.id;
+    assert.equal(r.json.empresa.cnpj, `${cpf.slice(0, 3)}.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-${cpf.slice(9)}`);
+    const s = await get("/api/mobile/sessao", r.json.token);
+    assert.equal(s.status, 200);
+    assert.equal(s.json.acesso.nivel, "trial");
+    const invalido = await post("/api/mobile/cadastro", corpoCadastro({ ...formPf, email: `app-pf-x-${randomUUID()}@teste.nkway.invalid`, cnpj: "11111111111" }));
+    assert.equal(invalido.status, 400);
+    assert.equal(invalido.json.campo, "cnpj");
   });
   await caso("ponte de sessão: página do site abre logada com o cookie criado a partir do token do app", async () => {
     const get = await fetch(`${BASE}/api/mobile/entrar-web`);
@@ -288,7 +326,9 @@ try {
   if (temBanco && empresaId) {
     const { default: pg } = await import("pg");
     const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-    await pool.query("delete from nk_empresa where id = $1", [empresaId]).catch((e) => console.error("limpeza falhou:", e.message));
+    for (const id of [empresaId, empresaPfId].filter(Boolean)) {
+      await pool.query("delete from nk_empresa where id = $1", [id]).catch((e) => console.error("limpeza falhou:", e.message));
+    }
     await pool.end();
   } else if (empresaId) {
     console.log(`  -- empresa de teste ficou no banco (sem DATABASE_URL para apagar): ${empresaId}`);

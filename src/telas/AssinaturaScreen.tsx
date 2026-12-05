@@ -1,7 +1,7 @@
 /**
  * NKway · Criar conta e assinatura pelo contrato OFICIAL do site (E7 do app)
  *
- * - Criar conta: POST /api/mobile/cadastro { empresa, cnpj, nome, email, senha, telefone, uf,
+ * - Criar conta: POST /api/mobile/cadastro { empresa, cnpj (CPF de 11 ou CNPJ de 14 dígitos), nome, email, senha, telefone, uf,
  *   municipio?, porte, regime } → 201 devolve o mesmo formato do login (token) + acesso.
  *   Com `aoEntrar`, o app entra direto depois de criar a conta.
  * - Assinatura: GET /api/mobile/assinatura (plano vigente, acesso, assinatura, fatura, propostas)
@@ -23,6 +23,7 @@ import {
   lerCadastro,
   lerContratacao,
   OPCOES_PORTE_REGIME,
+  soDigitos,
   urlSegura,
   validarCadastro,
   type FormCadastro,
@@ -153,8 +154,8 @@ export default function AssinaturaScreen({ token, email: emailConta, aoEntrar, a
           </View>
         ) : (
           <>
-            <Campo rotulo="Nome da empresa *" erro={erros.empresa} valor={form.empresa} aoMudar={(v) => set("empresa", v)} placeholder="Ex.: Comercial São Jorge LTDA" />
-            <Campo rotulo="CNPJ *" erro={erros.cnpj} valor={form.cnpj} aoMudar={(v) => set("cnpj", v)} placeholder="00.000.000/0000-00" teclado="numeric" />
+            <Campo rotulo="Nome da empresa ou do negócio *" erro={erros.empresa} valor={form.empresa} aoMudar={(v) => set("empresa", v)} placeholder="Ex.: Comercial São Jorge LTDA" />
+            <Campo rotulo="CPF ou CNPJ *" erro={erros.cnpj} valor={form.cnpj} aoMudar={(v) => set("cnpj", v)} placeholder="000.000.000-00 ou 00.000.000/0000-00" teclado="numeric" />
             <Campo rotulo="Nome do responsável *" erro={erros.nome} valor={form.nome} aoMudar={(v) => set("nome", v)} placeholder="Quem vai usar o app" />
             <Campo rotulo="E-mail *" erro={erros.email} valor={form.email} aoMudar={(v) => set("email", v)} placeholder="voce@empresa.com.br" teclado="email-address" maiusculas="none" />
             <Campo rotulo="Senha (6 ou mais caracteres) *" erro={erros.senha} valor={form.senha} aoMudar={(v) => set("senha", v)} placeholder="••••••" senha />
@@ -167,20 +168,25 @@ export default function AssinaturaScreen({ token, email: emailConta, aoEntrar, a
               </View>
             </View>
             <Campo rotulo="Município" valor={form.municipio} aoMudar={(v) => set("municipio", v)} placeholder="Ji-Paraná" />
-            <Text style={s.rotulo}>Porte / regime</Text>
-            <View style={s.opcoes}>
-              {OPCOES_PORTE_REGIME.map((o) => (
-                <Pressable
-                  key={`${o.porte}|${o.regime}`}
-                  style={[s.opcao, form.porte === o.porte && form.regime === o.regime && s.opcaoAtiva]}
-                  onPress={() => setForm((f) => ({ ...f, porte: o.porte, regime: o.regime }))}
-                >
-                  <Text style={[s.opcaoTexto, form.porte === o.porte && form.regime === o.regime && s.opcaoTextoAtivo]}>{o.rotulo}</Text>
-                </Pressable>
-              ))}
-            </View>
+            {soDigitos(form.cnpj).length !== 11 && (
+              <>
+                <Text style={s.rotulo}>Porte / regime</Text>
+                <View style={s.opcoes}>
+                  {OPCOES_PORTE_REGIME.map((o) => (
+                    <Pressable
+                      key={`${o.porte}|${o.regime}`}
+                      style={[s.opcao, form.porte === o.porte && form.regime === o.regime && s.opcaoAtiva]}
+                      onPress={() => setForm((f) => ({ ...f, porte: o.porte, regime: o.regime }))}
+                    >
+                      <Text style={[s.opcaoTexto, form.porte === o.porte && form.regime === o.regime && s.opcaoTextoAtivo]}>{o.rotulo}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </>
+            )}
             <Botao rotulo={ocupado ? "Enviando…" : "Criar conta"} ocupado={ocupado} aoPressionar={enviarCadastro} />
             <Text style={s.sub}>* obrigatório. A conta nasce no teste de 14 dias; o mesmo login vale no site.</Text>
+            <Text style={s.sub}>Conta de pessoa física (CPF) não emite nota fiscal; para emitir, use um CNPJ.</Text>
           </>
         )
       ) : !token ? (

@@ -240,12 +240,41 @@ export function cnpjValido(cnpj: string): boolean {
   return d1 === Number(c[12]) && dv(c.slice(0, 13)) === Number(c[13]);
 }
 
+/** Dígitos verificadores do CPF (11 dígitos, a mesma conferência do site). */
+export function cpfValido(cpf: string): boolean {
+  const c = soDigitos(cpf);
+  if (c.length !== 11 || /^(\d)\1{10}$/.test(c)) return false;
+  const dv = (digitos: string) => {
+    let soma = 0;
+    for (let i = 0; i < digitos.length; i++) soma += Number(digitos[i]) * (digitos.length + 1 - i);
+    const resto = (soma * 10) % 11;
+    return resto === 10 ? 0 : resto;
+  };
+  return dv(c.slice(0, 9)) === Number(c[9]) && dv(c.slice(0, 10)) === Number(c[10]);
+}
+
+/** Documento do cadastro: CPF (11 dígitos) ou CNPJ (14). O site aceita os dois no mesmo campo. */
+export function documentoValido(documento: string): boolean {
+  const d = soDigitos(documento);
+  if (d.length === 11) return cpfValido(d);
+  if (d.length === 14) return cnpjValido(d);
+  return false;
+}
+
+/** "F" para CPF, "J" para CNPJ e "" enquanto o tamanho não decide. */
+export function tipoDocumento(documento: string): "F" | "J" | "" {
+  const n = soDigitos(documento).length;
+  if (n === 11) return "F";
+  if (n === 14) return "J";
+  return "";
+}
+
 /** Confere o formulário antes de gastar internet. Vazio = tudo certo. Mesmas regras do site. */
 export function validarCadastro(f: FormCadastro): Record<string, string> {
   const erros: Record<string, string> = {};
   if (f.empresa.trim().length < 3) erros.empresa = "Informe o nome da empresa (mínimo 3 caracteres).";
   if (f.nome.trim().length < 2) erros.nome = "Informe o nome do responsável.";
-  if (!cnpjValido(f.cnpj)) erros.cnpj = "CNPJ inválido: confira os 14 dígitos.";
+  if (!documentoValido(f.cnpj)) erros.cnpj = "CPF ou CNPJ inválido: confira os dígitos.";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.email.trim())) erros.email = "Informe um e-mail válido.";
   const telefone = soDigitos(f.telefone);
   if (telefone.length !== 10 && telefone.length !== 11) erros.telefone = "Telefone com DDD: 10 ou 11 números.";
