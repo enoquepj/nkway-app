@@ -51,6 +51,7 @@ ausente = `false`.
 ### `GET /api/mobile/sync?cursor=<ISO>&full=1`
 - Sem `cursor` ou com `full=1`: catálogo completo (produtos ativos). Com `cursor`: só os produtos ativos alterados depois dele.
 - 200 `{ ok, produtos: [{ id, nome, sku, gtin, categoria, marca, unidade, preco, estoque, estoqueMin, pesavel, ativo, validade, localizacao, atualizadoEm }], clientes: [...], config, servidorEm, cursor, full }`
+- `config` traz a configuração do PDV já sanitizada pelo site; `config.pixEstatico` é o "Pix copia e cola" da empresa (vazio = sem código). O app só mostra esse código na tela Cobrar → Pix e pode compartilhar; nunca monta código de Pix.
 - `gtin` é o código de barras (leitor) e `sku` o código interno. Produto excluído/desativado no site só some do aparelho no sync completo (o app faz um a cada 24 h ou no "Sincronizar agora").
 
 ### `POST /api/mobile/vendas` (permissão `pdv.vender` ou `dav.criar`)

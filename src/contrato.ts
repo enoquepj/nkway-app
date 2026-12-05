@@ -191,6 +191,13 @@ export function lerMensagem(dados: Record<string, unknown>, padrao: string): str
   return padrao;
 }
 
+/** Lê o "Pix copia e cola" estático da empresa dentro do `config` do sync. Vazio = sem código cadastrado. */
+export function lerPixEstaticoConfig(config: unknown): string {
+  const c = config && typeof config === "object" && !Array.isArray(config) ? (config as Record<string, unknown>) : {};
+  const valor = c.pixEstatico;
+  return typeof valor === "string" ? valor.trim() : "";
+}
+
 export function lerFechamento(dados: Record<string, unknown>): { diverge: boolean; pendenteHomologacao: boolean } {
   return { diverge: dados.diverge === true, pendenteHomologacao: dados.pendenteHomologacao === true };
 }

@@ -1,11 +1,11 @@
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, AppState, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, AppState, FlatList, KeyboardAvoidingView, Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import { entrar, ErroApi, lerSessao, type Sessao } from "./src/api";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { ScrollView } from "react-native";
 import { abrirCaixa, fecharCaixa, lerEstadoCaixa, lerValor, type EstadoCaixa } from "./src/caixa";
-import { buscar, garantirEmpresa, gravarPreferencia, lerPreferencia, porCodigo, sincronizar, ultimaSync, type Produto } from "./src/catalogo";
+import { buscar, garantirEmpresa, gravarPreferencia, lerPixEstatico, lerPreferencia, porCodigo, sincronizar, ultimaSync, type Produto } from "./src/catalogo";
 import { FUNDO_TROCO_PADRAO } from "./src/contrato";
 import { diagnosticar } from "./src/diagnostico";
 import { Shell } from "./src/Shell";
@@ -149,6 +149,8 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
   const [justificativa, setJustificativa] = useState("");
   // Cobrar: forma escolhida e, no dinheiro, o valor recebido (o troco é calculado pelo servidor).
   const [formaSel, setFormaSel] = useState<FormaPagamento | null>(null);
+  // "Pix copia e cola" da empresa, vindo do sync (config.pixEstatico). O app nunca monta código de Pix.
+  const [pixEstatico, setPixEstatico] = useState("");
   const [recebido, setRecebido] = useState("");
   const [assinaturaAberta, setAssinaturaAberta] = useState(false);
   const [diag, setDiag] = useState("");
@@ -170,6 +172,7 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
       if (envio.sessaoExpirada) return aoExpirar();
       try { setCaixa(await lerEstadoCaixa(token)); } catch (e) { if (e instanceof ErroApi && e.status === 401) return aoExpirar(); }
       const r = await sincronizar(token);
+      setPixEstatico(await lerPixEstatico());
       setAviso(envio.enviadas ? `${envio.enviadas} venda(s) enviada(s)` : `Catálogo atualizado (${r.recebidos})`);
     } catch (e) {
       if (e instanceof ErroApi && e.status === 401) return aoExpirar();
@@ -339,7 +342,7 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
       {qtd > 0 && !cobrando && (
         <View style={s.barra}>
           <Pressable onPress={() => setCarrinho([])} hitSlop={8}><Text style={[s.link, { color: cor.erro }]}>Limpar</Text></Pressable>
-          <Pressable style={[s.botao, s.cobrar, sessao.somenteLeitura && { opacity: 0.4 }]} disabled={sessao.somenteLeitura} onPress={() => setCobrando(true)}>
+          <Pressable style={[s.botao, s.cobrar, sessao.somenteLeitura && { opacity: 0.4 }]} disabled={sessao.somenteLeitura} onPress={() => { setCobrando(true); void lerPixEstatico().then(setPixEstatico); }}>
             <Text style={s.botaoTexto}>Cobrar {qtd} {qtd === 1 ? "item" : "itens"} · {moeda.format(total)}</Text>
           </Pressable>
         </View>
@@ -371,6 +374,22 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
               <Pressable style={[s.botao, s.cobrar, (ocupado || trocoEstimado === null) && { opacity: 0.5 }]} disabled={ocupado || trocoEstimado === null} onPress={() => finalizar("dinheiro", lerValor(recebido))}>
                 <Text style={s.botaoTexto}>Confirmar venda em dinheiro</Text>
               </Pressable>
+            </>
+          )}
+          {formaSel === "pix" && (
+            <>
+              {pixEstatico ? (
+                <>
+                  <Text style={s.sub}>Pix copia e cola da empresa — mostre ao cliente ou compartilhe</Text>
+                  <Text selectable style={[s.campo, { fontSize: 15, lineHeight: 20, fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace" }]}>{pixEstatico}</Text>
+                  <Pressable style={[s.botao, { backgroundColor: cor.papel, borderWidth: 1, borderColor: cor.linha }]} onPress={() => { void Share.share({ message: pixEstatico }).catch(() => undefined); }}>
+                    <Text style={[s.botaoTexto, { color: cor.tinta }]}>Compartilhar código do Pix</Text>
+                  </Pressable>
+                  <Text style={s.sub}>Confira o destinatário antes de confirmar. O código vem do site (Configurações → PDV e impressão).</Text>
+                </>
+              ) : (
+                <Text style={s.sub}>A empresa ainda não cadastrou o Pix copia e cola no site (Configurações → PDV e impressão).</Text>
+              )}
             </>
           )}
           {formaSel && formaSel !== "dinheiro" && (

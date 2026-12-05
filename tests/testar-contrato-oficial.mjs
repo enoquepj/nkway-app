@@ -28,6 +28,7 @@ import {
   lerCadastro,
   lerDinheiro,
   lerEstadoCaixa,
+  lerPixEstaticoConfig,
   textoDinheiro,
   validarCadastro,
 } from "../src/contrato.ts";
@@ -133,6 +134,12 @@ await caso("criar conta: valida como o site (empresa, CPF ou CNPJ com DV, telefo
   assert.equal(UFS.length, 27);
   assert.ok(UFS.includes("SP"));
 });
+await caso("config do sync: lê o Pix estático da empresa (vazio quando não há)", () => {
+  assert.equal(lerPixEstaticoConfig(null), "");
+  assert.equal(lerPixEstaticoConfig({}), "");
+  assert.equal(lerPixEstaticoConfig({ pixEstatico: 123 }), "");
+  assert.equal(lerPixEstaticoConfig({ pixEstatico: "  000201abc  " }), "000201abc");
+});
 await caso("assinatura: corpo com precoId; estimativa do anual", () => {
   assert.deepEqual(corpoContratar({ planoId: "app", precoId: "preco-1", ciclo: "anual", forma: "boleto" }), { planoId: "app", precoId: "preco-1", ciclo: "anual", formaPagamento: "boleto" });
   assert.equal(estimarCiclo(59.9, "mensal", 20), 59.9);
@@ -163,6 +170,14 @@ function cnpjNovo() {
   return [...b, d1, dv([...b, d1])].join("");
 }
 
+/** "Pix copia e cola" (BR Code EMV) com CRC-16 válido, para conferir o que o sync entrega. */
+function pixValido() {
+  const tlv = (id, v) => `${id}${String(v.length).padStart(2, "0")}${v}`;
+  const corpo = `000201${tlv("26", tlv("00", "br.gov.bcb.pix") + tlv("01", "teste@nkway.com.br"))}${tlv("52", "0000")}${tlv("53", "986")}${tlv("54", "10.00")}${tlv("58", "BR")}${tlv("59", "NKWAY TESTE")}${tlv("60", "SAO PAULO")}${tlv("62", tlv("05", "APPTESTE"))}6304`;
+  let crc = 0xffff;
+  for (let i = 0; i < corpo.length; i++) { crc ^= corpo.charCodeAt(i) << 8; for (let b = 0; b < 8; b++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff; }
+  return `${corpo}${crc.toString(16).toUpperCase().padStart(4, "0")}`;
+}
 function cpfNovo() {
   const b = Array.from({ length: 9 }, () => Math.floor(Math.random() * 10));
   if (b.every((d) => d === b[0])) b[0] = (b[0] + 1) % 10;
@@ -242,6 +257,7 @@ try {
     assert.ok(Array.isArray(y.json.produtos) && Array.isArray(y.json.clientes));
     assert.equal(typeof y.json.cursor, "string");
     for (const p of y.json.produtos) assert.ok("gtin" in p && "sku" in p, "o produto do site traz gtin e sku");
+    assert.equal(lerPixEstaticoConfig(y.json.config), "", "sem Pix cadastrado, o config vem sem código");
   });
   await caso("assinatura GET: plano vigente do app com precoId", async () => {
     const r = await get("/api/mobile/assinatura", token);
@@ -304,6 +320,13 @@ try {
         assert.notEqual(r.json.pendenteHomologacao, true, JSON.stringify(r.json));
         const estado = lerEstadoCaixa((await get("/api/mobile/caixa/estado", token)).json);
         assert.equal(estado.aberto, false);
+      });
+      await caso("sync entrega o Pix estático cadastrado no site (config.pixEstatico)", async () => {
+        const payload = pixValido();
+        await pool.query("insert into nk_pdv_config (empresa_id, dados) values ($1, $2::jsonb) on conflict (empresa_id) do update set dados = excluded.dados", [empresaId, JSON.stringify({ pixEstatico: payload })]);
+        const y = await get("/api/mobile/sync?full=1", token);
+        assert.equal(y.status, 200);
+        assert.equal(lerPixEstaticoConfig(y.json.config), payload);
       });
     } finally {
       await pool.end();

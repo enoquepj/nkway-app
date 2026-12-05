@@ -69,6 +69,7 @@ export async function sincronizar(token: string, forcarCompleto = false) {
     }
     for (const id of Array.isArray(removidos) ? removidos : []) await db.runAsync("DELETE FROM produtos WHERE id = ?", String(id));
     if (novoCursor !== undefined && novoCursor !== null) await db.runAsync("INSERT OR REPLACE INTO meta VALUES ('cursor', ?)", String(novoCursor));
+    if (dados.config !== undefined && dados.config !== null) await db.runAsync("INSERT OR REPLACE INTO meta VALUES ('config', ?)", JSON.stringify(dados.config));
     if (completo) await db.runAsync("INSERT OR REPLACE INTO meta VALUES ('ultimoFull', ?)", String(Date.now()));
     await db.runAsync("INSERT OR REPLACE INTO meta VALUES ('ultimaSync', ?)", String(Date.now()));
   });
@@ -98,6 +99,25 @@ export async function contarProdutos(): Promise<number> {
 export async function ultimaSync(): Promise<number | null> {
   const valor = await meta(await abrir(), "ultimaSync");
   return valor ? Number(valor) : null;
+}
+
+/** Configuração do PDV que veio do sync (já sanitizada pelo site). */
+export async function lerConfig(): Promise<Record<string, unknown> | null> {
+  const valor = await meta(await abrir(), "config");
+  if (!valor) return null;
+  try {
+    const objeto = JSON.parse(valor) as unknown;
+    return objeto && typeof objeto === "object" && !Array.isArray(objeto) ? (objeto as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** "Pix copia e cola" estático da empresa (config.pixEstatico). Vazio = o site não tem código cadastrado. */
+export async function lerPixEstatico(): Promise<string> {
+  const config = await lerConfig();
+  const valor = config?.pixEstatico;
+  return typeof valor === "string" ? valor.trim() : "";
 }
 
 /** Ao sair: apaga catálogo e fila já resolvida. Vendas pendentes nunca são apagadas aqui. */

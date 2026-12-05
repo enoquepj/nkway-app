@@ -8,6 +8,12 @@ NOVIDADE (2026-12-04) — PESSOA FÍSICA NO CADASTRO (CPF)
    - Prova: TypeScript do app sem erros (tsconfig.app.json) e teste do contrato contra o site oficial local: 20/20 cenários.
    - Aplicar com `APLICAR_PESSOA_FISICA_APP.cmd` (dentro da pasta do pacote) e publicar pelo GitHub Desktop. O app depende do site `c5fee31` já publicado.
 
+NOVIDADE (2026-12-04) — PIX ESTÁTICO NA VENDA (APP)
+   - SITE publicado em `ff62e61` ("Pix_estatico"): campo "Pix estático da empresa (copia e cola)" em Configurações → PDV e impressão, conferido pelo site (CRC do BR Code) e entregue pelo sync em `config.pixEstatico` (vazio = sem código).
+   - APP (pacote `downloads/nkway-app-pix-estatico/`, base `53b776a`, 6 arquivos): `src/catalogo.ts` guarda o `config` do sync no cache e lê o código (`lerConfig`, `lerPixEstatico`); `src/contrato.ts` ganha `lerPixEstaticoConfig` (leitor puro); `App.tsx` mostra o código na tela Cobrar → Pix (texto grande, selecionável) com o botão "Compartilhar código do Pix" e o aviso de conferir o destinatário; sem código cadastrado, mostra o caminho para cadastrar no site. O app nunca monta código de Pix.
+   - Prova: TypeScript do app sem erros (tsconfig.app.json) e teste do contrato contra o site oficial local: 22/22 cenários.
+   - Aplicar com `APLICAR_PIX_ESTATICO_APP.cmd` (dentro da pasta do pacote) e publicar pelo GitHub Desktop.
+
 0. CONFERÊNCIA (somente leitura, nesta ordem)
    - GET https://nkway.vercel.app/api/health → {"ok":true}
    - Só depois: GET https://nkway.vercel.app/api/versao → SHA de produção (último conferido: d68a89484f91ecec7b5f7a77be712bde63fe24f8).
@@ -61,7 +67,7 @@ NOVIDADE (2026-12-04) — PESSOA FÍSICA NO CADASTRO (CPF)
    b) PDV no celular: menos botões, fluxo mais rápido (pedido da usuária).
    c) Cartão: o app manda "credito"; avaliar perguntar crédito/débito na hora de cobrar.
    d) Pessoa física: FEITO. Site publicado em `c5fee31` e app no pacote `downloads/nkway-app-pessoa-fisica/` (base `772ee5c`): cadastro e assinatura aceitam CPF ou CNPJ. Conta de pessoa física não emite NF-e/NFC-e.
-   e) Pix estático pré-cadastrado pelo usuário na tela de venda: exige campo de configuração no SITE (chave/código Pix da empresa, validado, vindos pelo sync) e a tela no app. Tarefa separada (site + app).
+   e) Pix estático: FEITO. Site publicado em `ff62e61` (campo em Configurações → PDV e impressão, conferido pelo CRC) e app no pacote `downloads/nkway-app-pix-estatico/` (base `53b776a`): o código cadastrado aparece na tela Cobrar → Pix, com botão de compartilhar.
    f) Asaas em PRODUÇÃO ainda está em SANDBOX: enquanto for assim, o cliente não consegue pagar de verdade e, após 14 + 3 + 30 dias, a conta criada pelo app bloqueia. Antes de vender: configurar a chave de produção do Asaas na Vercel (segredo da usuária) e testar um pagamento real.
    g) Produtos da conta criada pelo app: nascem vazios; cadastrar no site com o mesmo login (ou avaliar catálogo inicial pelo app, tarefa do site).
    h) Repositório nkway-app: voltar a PRIVADO depois que a IA terminar de ler.
