@@ -1,7 +1,7 @@
 import * as Crypto from "expo-crypto";
 import { abrir } from "./catalogo";
 import { chamar, ErroApi } from "./api";
-import { corpoVenda } from "./contrato";
+import { corpoVenda, type FormaPagamento } from "./contrato";
 
 /**
  * Fila de vendas offline. Cada venda recebe um idFila (UUID) criado UMA vez no aparelho.
@@ -9,7 +9,7 @@ import { corpoVenda } from "./contrato";
  * Total, troco, estoque, numeração fiscal e permissões são calculados no servidor.
  */
 export type ItemVenda = { produtoId: string; nome: string; quantidade: number; precoEstimado: number | null };
-export type FormaPagamento = "dinheiro" | "cartao" | "pix";
+export type { FormaPagamento };
 export type VendaFila = { idFila: string; estado: "pendente" | "enviada" | "erro"; erro: string | null; criadaEm: number };
 
 // Único ponto que monta o corpo enviado, no contrato OFICIAL do site (docs/CONTRATO_API_MOBILE.md):

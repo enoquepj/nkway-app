@@ -151,6 +151,8 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
   const [formaSel, setFormaSel] = useState<FormaPagamento | null>(null);
   // "Pix copia e cola" da empresa, vindo do sync (config.pixEstatico). O app nunca monta código de Pix.
   const [pixEstatico, setPixEstatico] = useState("");
+  // Cartão: o app pergunta crédito ou débito e envia a forma escolhida (o site grava as duas separadamente).
+  const [cartaoTipo, setCartaoTipo] = useState<"cartao" | "debito">("cartao");
   const [recebido, setRecebido] = useState("");
   const [assinaturaAberta, setAssinaturaAberta] = useState(false);
   const [diag, setDiag] = useState("");
@@ -392,9 +394,21 @@ function Pdv({ token, sessao, aoExpirar, aoSair, aoVoltar }: { token: string; se
               )}
             </>
           )}
+          {formaSel === "cartao" && (
+            <>
+              <Text style={s.sub}>Cartão de crédito ou de débito?</Text>
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                {(["cartao", "debito"] as const).map((t) => (
+                  <Pressable key={t} style={[s.botao, { flex: 1 }, cartaoTipo === t && { borderWidth: 2, borderColor: cor.verde }]} onPress={() => setCartaoTipo(t)}>
+                    <Text style={s.botaoTexto}>{t === "cartao" ? "Crédito" : "Débito"}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </>
+          )}
           {formaSel && formaSel !== "dinheiro" && (
-            <Pressable style={[s.botao, s.cobrar, ocupado && { opacity: 0.5 }]} disabled={ocupado} onPress={() => finalizar(formaSel)}>
-              <Text style={s.botaoTexto}>Confirmar venda em {formaSel === "cartao" ? "cartão" : "Pix"}</Text>
+            <Pressable style={[s.botao, s.cobrar, ocupado && { opacity: 0.5 }]} disabled={ocupado} onPress={() => finalizar(formaSel === "cartao" ? cartaoTipo : formaSel)}>
+              <Text style={s.botaoTexto}>{formaSel === "cartao" ? `Confirmar venda no ${cartaoTipo === "cartao" ? "crédito" : "débito"}` : "Confirmar venda em Pix"}</Text>
             </Pressable>
           )}
           <Pressable onPress={() => { setCobrando(false); setFormaSel(null); }} style={{ alignItems: "center", padding: 14 }}><Text style={s.link}>Voltar</Text></Pressable>

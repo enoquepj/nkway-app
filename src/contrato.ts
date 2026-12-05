@@ -10,11 +10,11 @@
  * Contrato completo: docs/CONTRATO_API_MOBILE.md.
  */
 
-export type FormaPagamento = "dinheiro" | "cartao" | "pix";
+export type FormaPagamento = "dinheiro" | "cartao" | "pix" | "debito";
 export type ItemCarrinho = { produtoId: string; quantidade: number; precoEstimado: number | null };
 
-/** O site registra cartão como "credito" ou "debito". O app só tem "Cartão": vai como crédito. */
-export const FORMA_SITE: Record<FormaPagamento, string> = { dinheiro: "dinheiro", cartao: "credito", pix: "pix" };
+/** O site registra cartão como "credito" ou "debito". O app pergunta qual dos dois na hora de cobrar. */
+export const FORMA_SITE: Record<FormaPagamento, string> = { dinheiro: "dinheiro", cartao: "credito", pix: "pix", debito: "debito" };
 
 const duasCasas = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 

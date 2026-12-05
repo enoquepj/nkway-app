@@ -67,6 +67,7 @@ await caso("venda: corpo no formato do site (tipo sem_nota, qtd/preco, pagamento
   assert.equal(r.total, 23.58);
   assert.deepEqual(corpoVenda("f", [{ produtoId: "p", quantidade: 1, precoEstimado: 10 }], "cartao").corpo.pagamentos, [{ forma: "credito", valor: 10 }]);
   assert.deepEqual(corpoVenda("f", [{ produtoId: "p", quantidade: 1, precoEstimado: 10 }], "pix").corpo.pagamentos, [{ forma: "pix", valor: 10 }]);
+  assert.deepEqual(corpoVenda("f", [{ produtoId: "p", quantidade: 1, precoEstimado: 10 }], "debito").corpo.pagamentos, [{ forma: "debito", valor: 10 }], "cartão de débito vai como debito");
 });
 await caso("venda em dinheiro: valor recebido vai no pagamento e o troco é a diferença", () => {
   const itens = [{ produtoId: "p", quantidade: 2, precoEstimado: 6.79 }];
@@ -193,6 +194,7 @@ let token = "";
 let precoId = "";
 let assinaturaId = "";
 let totalVenda = 0;
+let totalDebito = 0;
 const temBanco = Boolean(process.env.DATABASE_URL) && ["localhost", "127.0.0.1"].includes(new URL(process.env.DATABASE_URL).hostname);
 
 try {
@@ -310,8 +312,22 @@ try {
         assert.equal(deNovo.status, 200);
         assert.equal(deNovo.json.duplicada, true);
       });
-      await caso("fechamento cego (corpo do app: dinheiro = fundo + vendas) → 200 sem divergência", async () => {
-        const f = corpoFecharCaixa({ dinheiro: String((100 + totalVenda).toFixed(2)).replace(".", ",") }, "");
+      await caso("venda no cartão de débito (corpo do app) → 200 e o site grava a forma debito", async () => {
+        const y = await get("/api/mobile/sync?full=1", token);
+        const produto = y.json.produtos.find((p) => p.gtin === gtin);
+        assert.ok(produto, "produto de teste no sync");
+        totalDebito = Number(produto.preco);
+        const v = corpoVenda(`app-${randomUUID()}`, [{ produtoId: produto.id, quantidade: 1, precoEstimado: produto.preco }], "debito");
+        assert.equal(v.ok, true);
+        assert.equal(v.corpo.pagamentos[0].forma, "debito");
+        const r = await post("/api/mobile/vendas", v.corpo, token);
+        assert.equal(r.status, 200, JSON.stringify(r.json));
+        const linha = await pool.query("select forma_pagamento, pagamentos from nk_venda where id = $1", [r.json.id]);
+        assert.equal(linha.rows[0].forma_pagamento, "debito");
+        assert.equal(linha.rows[0].pagamentos[0].forma, "debito");
+      });
+      await caso("fechamento cego (corpo do app: dinheiro = fundo + vendas, débito = venda no cartão) → 200 sem divergência", async () => {
+        const f = corpoFecharCaixa({ dinheiro: String((100 + totalVenda).toFixed(2)).replace(".", ","), debito: totalDebito.toFixed(2).replace(".", ",") }, "");
         assert.equal(f.ok, true);
         const r = await post("/api/mobile/caixa/fechar", f.corpo, token);
         assert.equal(r.status, 200, JSON.stringify(r.json));
